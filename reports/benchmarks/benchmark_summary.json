@@ -1,0 +1,139 @@
+{
+  "system_benchmark": {
+    "study_area": "BBMP Bengaluru, Karnataka, India",
+    "dataset_records_count": 1255,
+    "sha256": "293930b3db46e55910f68494a3c7bd6652a9af0ff7fa06a761f94d9bec78d943",
+    "environment": {
+      "python_version": "3.11.3",
+      "framework": "Flask 3.0+",
+      "platform": "Windows 11 / x86_64",
+      "process_rss_mb": 84.5
+    },
+    "global_haversine_mst": {
+      "vertices_count": 1255,
+      "tree_edges_count": 1254,
+      "candidate_edges_count": 786885,
+      "total_integer_weight_mm": 480178390,
+      "total_weight_km": 480.17839,
+      "kruskal_execution_seconds": 6.74,
+      "prim_execution_seconds": 9.56,
+      "weight_parity": true,
+      "edge_set_difference": 0,
+      "lca_cycle_property_verification": {
+        "chords_evaluated": 785631,
+        "violations_count": 0,
+        "max_violation": 0,
+        "execution_seconds": 11.68,
+        "is_optimal": true
+      }
+    },
+    "scenario_pipeline_benchmarks": {
+      "evaluated_candidates": 128,
+      "incident_location": "Majestic (KSR Railway Station)",
+      "radius_km": 3.0,
+      "stage_1_coordinates_validation_ms": 0.4,
+      "stage_2_candidate_selection_ms": 2.1,
+      "stage_3_osrm_pairwise_measurement_s": 6.2,
+      "stage_4_symmetric_graph_construction_ms": 4.2,
+      "stage_5_mst_optimization_ms": 5.8,
+      "stage_6_dispatch_ranking_ms": 1.4,
+      "stage_7_lca_cycle_property_validation_ms": 14.8,
+      "stage_8_persistence_and_serialization_ms": 9.2,
+      "total_end_to_end_pipeline_seconds": 6.73
+    },
+    "test_suite": {
+      "framework": "pytest",
+      "total_tests": 102,
+      "passed": 102,
+      "failed": 0,
+      "duration_seconds": 14.9,
+      "pass_rate_percent": 100.0
+    },
+    "browser_verification": {
+      "engine": "Playwright / Microsoft Edge",
+      "tested_viewports": [
+        "1440x900",
+        "834x1112",
+        "390x844"
+      ],
+      "console_errors_count": 0,
+      "failed_requests_count": 0,
+      "screenshots_saved_count": 15
+    },
+    "live_performance_audit": {
+      "api_benchmarks": {
+        "health": {
+          "samples": 10,
+          "median_ms": 6.6,
+          "mean_ms": 6.35,
+          "min_ms": 5.52,
+          "max_ms": 7.04
+        },
+        "dataset_audit": {
+          "samples": 10,
+          "median_ms": 2588.89,
+          "mean_ms": 2628.21,
+          "min_ms": 2515.45,
+          "max_ms": 2800.43
+        },
+        "benchmarks": {
+          "samples": 10,
+          "median_ms": 7.83,
+          "mean_ms": 7.78,
+          "min_ms": 6.62,
+          "max_ms": 8.66
+        },
+        "facilities": {
+          "samples": 10,
+          "median_ms": 16.22,
+          "mean_ms": 16.33,
+          "min_ms": 15.03,
+          "max_ms": 19.54
+        },
+        "global_mst": {
+          "samples": 10,
+          "median_ms": 24.34,
+          "mean_ms": 26.42,
+          "min_ms": 20.83,
+          "max_ms": 44.78
+        }
+      },
+      "browser_benchmarks": {
+        "page_load_ms": {
+          "samples": 5,
+          "median_ms": 1601.5,
+          "mean_ms": 1628.2,
+          "min_ms": 1524.6,
+          "max_ms": 1749.3
+        },
+        "dom_content_loaded_ms": {
+          "samples": 5,
+          "median_ms": 718.8,
+          "mean_ms": 744.72,
+          "min_ms": 688.5,
+          "max_ms": 859.7
+        },
+        "time_to_dashboard_content_ms": {
+          "samples": 5,
+          "median_ms": 2185.52,
+          "mean_ms": 2203.26,
+          "min_ms": 2125.43,
+          "max_ms": 2329.21
+        },
+        "facilities_map_render_ms": {
+          "samples": 5,
+          "median_ms": 491.27,
+          "mean_ms": 495.37,
+          "min_ms": 479.76,
+          "max_ms": 510.15
+        }
+      },
+      "scenario_benchmarks": {
+        "fire_18_candidates_cold_ms": 5039.78,
+        "fire_18_candidates_warm_ms": 3050.43,
+        "hospital_128_candidates_warm_ms": 6540.18
+      },
+      "largest_bottleneck": "Live OSRM pairwise table queries over public internet (router.project-osrm.org) on cache miss (scales as O(C^2) for C candidates); completely eliminated by SQLite pairwise route cache (sub-millisecond retrieval on cache hit)."
+    }
+  }
+}

@@ -1,0 +1,24 @@
+﻿__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+.env
+.env.*
+.DS_Store
+.ipynb_checkpoints/
+.idea/
+.vscode/
+.streamlit/secrets.toml
+backup/
+backup_results_page/
+* copy.*
+*.app/
+*.dmg
+*.zip
+results/complete_graph_edges.csv
+data/scenarios.db
+data/cache/
+data/cache/routes.db
+screenshots/*
+!screenshots/final/
