@@ -151,8 +151,12 @@ ruff check --select F401 src/ backend/ app.py tests/
 
 ## License
 
-No license file is currently included pending confirmation of authorship/contributors. All original credits and OpenStreetMap attribution remain intact.
+No license is granted for this repository pending agreement from all project contributors. All OpenStreetMap data attribution remains intact.
 
-## Author
+## Team Project
 
-S.Alshadh ([alshadnjr](https://github.com/alshadnjr))
+This project was developed as a team academic project. Other contributors are not listed individually here.
+
+## My contributions
+
+TODO: Add a summary of my specific contributions to this project.

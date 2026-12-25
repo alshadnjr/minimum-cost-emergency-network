@@ -37,7 +37,7 @@ The project maintains a multi-layered verification harness spanning mathematical
 ```text
 ============================= test session starts =============================
 platform win32 -- Python 3.11.3, pytest-9.2.0, pluggy-1.7.0
-rootdir: C:\Users\DHAIRYA\Downloads\minimum_cost_emergency_network\minimum_cost_emergency_network
+rootdir: .
 plugins: anyio-4.16.0
 collected 87 items
 

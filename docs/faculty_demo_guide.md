@@ -13,8 +13,8 @@
 Before presenting to faculty, verify that the application server is active:
 ```powershell
 # In PowerShell terminal:
-cd c:\Users\DHAIRYA\Downloads\minimum_cost_emergency_network\minimum_cost_emergency_network
-& "C:\Users\DHAIRYA\AppData\Local\Programs\Python\Python311\python.exe" backend/flask_app.py
+cd .
+& "python" backend/flask_app.py
 ```
 Open **`http://127.0.0.1:5000`** in Chrome, Microsoft Edge, or Firefox.
 

@@ -110,7 +110,7 @@ A dedicated Playwright verification harness (`test_phase1_7_visual.py`) tested a
 | **Mobile Standard** | iPhone / Android | 375 &times; 667 | 6 of 6 | 0 | **PASS** |
 
 ### 5.2 Captured Screenshot Repository
-All 24 generated screenshots are saved under [`screenshots/phase1_7/`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/screenshots/phase1_7/):
+All 24 generated screenshots are saved under [`screenshots/phase1_7/`](./screenshots/phase1_7/):
 - `screenshots/phase1_7/desktop_1440x900/01_dashboard.png`
 - `screenshots/phase1_7/desktop_1440x900/02_facilities_map.png`
 - `screenshots/phase1_7/desktop_1440x900/03_mst_network.png`

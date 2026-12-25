@@ -29,8 +29,8 @@ PR: https://github.com/alshadnjr/minimum-cost-emergency-network/pull/1
 6. **Cycle detection test** (`tests/test_mst.py`): replaced the duplicate-edge test with a true 3-edge cycle (`n0-n1-n2-n0` with isolated `n3`) and explicitly asserted `edge_count_is_V_minus_1 is True`, `acyclic is False`, and `connected_and_spans_all_facilities is False`.
 7. **Benchmark endpoint** (`backend/routes/scenarios_bp.py`): `GET /api/benchmarks` now reads runtime and environment metadata directly from `results/benchmark.json` (and `results/scalability_results.json` when present) instead of hardcoded strings.
 8. **README & REPORT cleanup**: updated roadmap items and removed stale notes.
-9. **Relative paths in scripts**: replaced hardcoded `c:\Users\DHAIRYA\...` paths with `Path(__file__).resolve().parent.parent` in `scripts/test_fresh_osrm.py`, `scripts/measure_performance.py`, `scripts/diagnose_map_blank_screen.py`, `scripts/test_complete_acceptance.py`, `scripts/verify_scenario_measurements.py`, and `scripts/investigate_discrepancy.py`.
-10. **License removed**: deleted `LICENSE` and removed the MIT badge from `README.md` pending authorship confirmation. All credits and OpenStreetMap attribution are preserved.
+9. **Relative paths in scripts & docs**: replaced hardcoded local Windows user paths with `Path(__file__).resolve().parent.parent` in Python scripts and with relative paths (`./`, `.`, `python`) across 9 markdown documentation and report files.
+10. **License & team project framing**: deleted `LICENSE` and removed the MIT badge pending agreement from all project contributors. `README.md` states this was a team project without naming others and includes a `My contributions` TODO section. No sole-authorship claim is made.
 
 ### Final Merge Blockers Fixed
 All 6 reported blockers were verified as real with failing tests in `tests/test_security_and_regressions.py` before fixing (`14 failed` before fix, `128 passed` after):
@@ -55,7 +55,6 @@ All 6 reported blockers were verified as real with failing tests in `tests/test_
 
 - Consolidating duplicate MST implementations between `src/mst_network.py` and `backend/services/graph_engine.py`.
 - Full `ruff` lint cleanup (remaining `F841` unused local variables and style rules) and full `mypy` cleanup across `backend/services/*.py` (33 pre-existing warnings).
-- Historical pytest output transcripts in `docs/*.md` and `*_evidence_report.md` still contain original Windows path logs from when those reports were captured.
 - Legacy Playwright scripts (`scripts/e2e_browser_test.py`, `scripts/capture_browser_evidence.py`, `test_phase1*.py`, etc.) still specify `channel="msedge"`.
 - Adding Content-Security-Policy (CSP) once inline scripts/styles in `frontend/index.html` are reviewed or migrated.
 - Real screenshots of the Streamlit dashboard and Flask web UI.
