@@ -159,4 +159,6 @@ This project was developed as a team academic project. Other contributors are no
 
 ## My contributions
 
-TODO: Add a summary of my specific contributions to this project.
+- Built the Streamlit dashboard (`app.py`) with Prim and Kruskal map views.
+- Added independent MST validation checks (`src/validation.py`) and tests (`tests/test_mst.py`).
+- Added runtime benchmarking (`benchmark.py`) and facility data quality checks (`src/data_quality.py`).
