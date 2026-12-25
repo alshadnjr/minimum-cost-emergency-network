@@ -6,7 +6,7 @@ import json
 import requests
 from playwright.sync_api import sync_playwright
 
-ROOT = Path(r"c:\Users\DHAIRYA\Downloads\minimum_cost_emergency_network\minimum_cost_emergency_network")
+ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 FLASK_BASE = "http://127.0.0.1:5000"

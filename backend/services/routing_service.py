@@ -33,8 +33,10 @@ def round_half_up(val: float) -> int:
 
 def get_db_connection() -> sqlite3.Connection:
     CACHE_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(CACHE_DB_PATH)
+    conn = sqlite3.connect(CACHE_DB_PATH, timeout=5.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
     with conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS route_measurements (

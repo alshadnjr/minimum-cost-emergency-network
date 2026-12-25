@@ -5,13 +5,17 @@ road measurement collection, Prim/Kruskal optimization, LCA validation,
 dispatch ranking, MST network-position analysis, algorithm tracing,
 and OSRM road-route geometry retrieval for network map visualization.
 """
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import logging
 import math
 import sqlite3
-import threading
 import time
 import uuid
+
+logger = logging.getLogger(__name__)
+_SCENARIO_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="scenario-worker")
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
 
@@ -42,8 +46,10 @@ ASSUMED_FUEL_RATES = {
 
 def get_scenario_db() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn = sqlite3.connect(DB_PATH, timeout=5.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
     with conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS scenarios (
@@ -617,13 +623,12 @@ def execute_scenario_pipeline(
                 (scenario_result["status"], json.dumps(scenario_result), cache_key, scenario_id)
             )
 
-    except Exception as e:
-        import traceback
-        err_str = f"{str(e)}\n{traceback.format_exc()}"
+    except Exception:
+        logger.exception("Scenario pipeline failed for scenario_id=%s", scenario_id)
         with conn:
             conn.execute(
                 "UPDATE scenarios SET status='FAILED', stage_name='Failed', error_message=? WHERE scenario_id=?",
-                (err_str, scenario_id)
+                ("Scenario execution failed. Check server logs for details.", scenario_id)
             )
     finally:
         conn.close()
@@ -657,12 +662,20 @@ def create_and_run_scenario(
     conn.close()
 
     if async_mode:
-        t = threading.Thread(
-            target=execute_scenario_pipeline,
-            args=(scenario_id, incident_lat, incident_lon, incident_label, agency, radius_km, optimization_mode, k_param, incident_category, bypass_cache, algorithm),
-            daemon=True
+        _SCENARIO_EXECUTOR.submit(
+            execute_scenario_pipeline,
+            scenario_id,
+            incident_lat,
+            incident_lon,
+            incident_label,
+            agency,
+            radius_km,
+            optimization_mode,
+            k_param,
+            incident_category,
+            bypass_cache,
+            algorithm,
         )
-        t.start()
     else:
         execute_scenario_pipeline(
             scenario_id, incident_lat, incident_lon, incident_label, agency, radius_km, optimization_mode, k_param, incident_category, bypass_cache, algorithm

@@ -3,7 +3,6 @@
 Prim vs Kruskal Minimum Spanning Tree (MST) network modeling 1,255 Bengaluru emergency facilities with a Streamlit dashboard and Flask API.
 
 [![CI](https://github.com/alshadnjr/minimum-cost-emergency-network/actions/workflows/ci.yml/badge.svg)](https://github.com/alshadnjr/minimum-cost-emergency-network/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ## Screenshots
 
@@ -137,9 +136,9 @@ ruff check --select F401 src/ backend/ app.py tests/
 ## Roadmap
 
 - Add real captured screenshots of the Streamlit dashboard and Flask UI.
-- Add mocked OSRM integration tests so offline CI covers routing error handling explicitly.
-- Resolve remaining unused local variable warnings (`F841`) in `backend/routes/health.py`, `backend/services/simulator_service.py`, and tests.
-- Add Playwright E2E CI job once browser dependencies are pinned.
+- Consolidate duplicate MST implementations across `src/mst_network.py` and `backend/services/graph_engine.py`.
+- Complete full lint and `mypy` type-annotation cleanup across `backend/services/`.
+- Add a Playwright E2E CI job once browser dependencies are pinned.
 
 ## Contributing
 
@@ -150,7 +149,7 @@ ruff check --select F401 src/ backend/ app.py tests/
 
 ## License
 
-MIT License. See [LICENSE](LICENSE).
+No license file is currently included pending confirmation of authorship/contributors. All original credits and OpenStreetMap attribution remain intact.
 
 ## Author
 

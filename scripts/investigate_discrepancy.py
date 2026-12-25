@@ -2,7 +2,7 @@ import math, csv, json
 from pathlib import Path
 from decimal import Decimal, ROUND_HALF_UP
 
-ROOT = Path(r"c:\Users\DHAIRYA\Downloads\minimum_cost_emergency_network\minimum_cost_emergency_network")
+ROOT = Path(__file__).resolve().parent.parent
 CSV_PATH = ROOT / "data" / "processed" / "emergency_facilities.csv"
 
 records = []

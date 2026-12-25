@@ -135,10 +135,17 @@ def test_validation_passes_on_correct_msts():
 def test_validation_detects_cycle_and_bad_edge_count():
     nodes = make_nodes(SMALL)
     edges = build_complete_edges(nodes)
-    p, _ = prim_mst(nodes, edges)
-    # replace the last edge with a duplicate of the first: not a valid tree
-    bad = pd.concat([p.iloc[:-1], p.iloc[[0]]], ignore_index=True)
-    result = validate_mst(nodes, bad)
+    # Build a 3-edge subgraph with a real triangle cycle (n0-n1-n2-n0) and isolated n3.
+    cyc_edges = edges[
+        ((edges.u == "n0") & (edges.v == "n1"))
+        | ((edges.u == "n1") & (edges.v == "n2"))
+        | ((edges.u == "n0") & (edges.v == "n2"))
+    ].copy()
+    assert len(cyc_edges) == len(nodes) - 1
+    result = validate_mst(nodes, cyc_edges)
+    assert result["edge_count_is_V_minus_1"] is True
+    assert result["acyclic"] is False
+    assert result["connected_and_spans_all_facilities"] is False
     assert not all(result.values())
 
 

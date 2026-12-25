@@ -77,8 +77,10 @@ class SimulatorService:
         if not SCENARIOS_DB_PATH.exists():
             raise ValueError("No simulation database found. Please run an Emergency Simulation first.")
 
-        conn = sqlite3.connect(SCENARIOS_DB_PATH)
+        conn = sqlite3.connect(SCENARIOS_DB_PATH, timeout=5.0)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=5000")
         try:
             if scenario_id:
                 row = conn.execute("SELECT * FROM scenarios WHERE scenario_id=?", (scenario_id,)).fetchone()

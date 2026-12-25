@@ -1,8 +1,10 @@
 """Health check API route."""
+import logging
 from flask import Blueprint, jsonify
 
 from backend.services.data_service import data_service
 
+logger = logging.getLogger(__name__)
 health_bp = Blueprint("health", __name__, url_prefix="/api")
 
 
@@ -16,7 +18,8 @@ def health_check():
             "success": True,
             "data": health_info,
         }), status_code
-    except Exception as e:
+    except Exception:
+        logger.exception("Health check failed")
         return jsonify({
             "success": False,
             "error": {
