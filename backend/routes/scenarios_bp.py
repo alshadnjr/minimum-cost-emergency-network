@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 VALID_AGENCIES = {"hospital_clinic", "police", "fire"}
 
 from backend.services.audit_service import audit_facilities_dataset
+from backend.services import scenario_service
 from backend.services.scenario_service import (
     create_and_run_scenario,
     get_scenario_status,
@@ -26,7 +27,9 @@ from backend.services.scenario_service import (
     ASSUMED_FUEL_RATES,
 )
 from backend.services.routing_service import check_osrm_health
-from src.geocoding import KNOWN_LANDMARKS
+from src.geocoding import KNOWN_LANDMARKS, LAT_BOUNDS, LON_BOUNDS
+
+MAX_TEXT_LENGTH = 200
 
 scenarios_bp = Blueprint("scenarios", __name__, url_prefix="/api")
 
@@ -128,13 +131,19 @@ def create_scenario():
         return jsonify({"success": False, "error": {"code": "INVALID_COORDINATES", "message": "Numeric 'incident_lat' and 'incident_lon' are required."}}), 400
     if not (math.isfinite(lat) and math.isfinite(lon)) or not (-90.0 <= lat <= 90.0) or not (-180.0 <= lon <= 180.0):
         return jsonify({"success": False, "error": {"code": "INVALID_COORDINATES", "message": "'incident_lat' must be within [-90, 90] and 'incident_lon' within [-180, 180]."}}), 400
+    if not (LAT_BOUNDS[0] <= lat <= LAT_BOUNDS[1]) or not (LON_BOUNDS[0] <= lon <= LON_BOUNDS[1]):
+        return jsonify({"success": False, "error": {"code": "OUT_OF_STUDY_REGION", "message": f"Coordinates must be inside the Bengaluru study region (lat {LAT_BOUNDS[0]}..{LAT_BOUNDS[1]}, lon {LON_BOUNDS[0]}..{LON_BOUNDS[1]})."}}), 400
 
     label = str(data.get("incident_label") or "Custom Incident Origin")
+    if len(label) > MAX_TEXT_LENGTH:
+        return jsonify({"success": False, "error": {"code": "INVALID_LABEL", "message": f"incident_label must be at most {MAX_TEXT_LENGTH} characters."}}), 400
     agency = str(data.get("agency") or "hospital_clinic").strip().lower()
     if agency not in VALID_AGENCIES:
         return jsonify({"success": False, "error": {"code": "INVALID_AGENCY", "message": f"Unknown agency. Allowed values: {sorted(VALID_AGENCIES)}."}}), 400
 
     incident_category = str(data.get("incident_category") or data.get("category") or "Medical Emergency")
+    if len(incident_category) > MAX_TEXT_LENGTH:
+        return jsonify({"success": False, "error": {"code": "INVALID_CATEGORY", "message": f"incident_category must be at most {MAX_TEXT_LENGTH} characters."}}), 400
     bypass_cache = bool(data.get("bypass_cache") or data.get("force_refresh") or False)
 
     try:
@@ -161,6 +170,15 @@ def create_scenario():
     algorithm = str(data.get("algorithm") or "auto").strip().lower()
     if algorithm not in ("auto", "prim", "kruskal"):
         return jsonify({"success": False, "error": {"code": "INVALID_ALGORITHM", "message": "algorithm must be 'auto', 'prim', or 'kruskal'."}}), 400
+
+    if scenario_service.count_pending_scenarios() >= scenario_service.MAX_PENDING_SCENARIOS:
+        return jsonify({
+            "success": False,
+            "error": {
+                "code": "TOO_MANY_PENDING_SCENARIOS",
+                "message": "Server scenario queue is full. Please retry once active jobs finish.",
+            },
+        }), 429
 
     # Trigger scenario
     sc_id = create_and_run_scenario(
@@ -254,6 +272,15 @@ def get_scenario_full_result(scenario_id):
                     "message": "Scenario execution pipeline failed. Check server logs for details."
                 }
             }), 500
+        if status_info["status"] == "BLOCKED":
+            return jsonify({
+                "success": False,
+                "status": "BLOCKED",
+                "error": {
+                    "code": "SCENARIO_BLOCKED",
+                    "message": "Scenario is blocked because the routing service is unavailable."
+                }
+            }), 503
         return jsonify({
             "success": True,
             "data": None,

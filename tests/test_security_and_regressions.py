@@ -184,3 +184,145 @@ def test_no_hardcoded_windows_user_paths_in_scripts():
         if "c:\\users\\" in text.lower():
             offenders.append(path.name)
     assert offenders == []
+
+
+# --- Final merge blockers ---
+
+# Blocker 1a: Cap incident_label and incident_category length
+@pytest.mark.parametrize(
+    "field",
+    ["incident_label", "incident_category"],
+)
+def test_create_scenario_rejects_overlong_text_fields(client, field):
+    payload = {
+        "incident_lat": 12.9781,
+        "incident_lon": 77.5696,
+        field: "x" * 201,
+    }
+    res = client.post("/api/scenarios", json=payload)
+    assert res.status_code == 400
+
+
+# Blocker 1b: Return 400 for coordinates outside the Bengaluru study region
+@pytest.mark.parametrize(
+    "lat,lon",
+    [
+        (28.6139, 77.2090),  # New Delhi
+        (0.0, 0.0),          # Gulf of Guinea
+        (12.50, 77.59),      # Below LAT_BOUNDS (12.70)
+        (13.50, 77.59),      # Above LAT_BOUNDS (13.30)
+        (12.97, 77.10),      # Below LON_BOUNDS (77.30)
+        (12.97, 78.10),      # Above LON_BOUNDS (77.90)
+    ],
+)
+def test_create_scenario_rejects_coords_outside_study_region(client, lat, lon):
+    res = client.post(
+        "/api/scenarios",
+        json={"incident_lat": lat, "incident_lon": lon},
+    )
+    assert res.status_code == 400
+
+
+# Blocker 1c: Cap pending scenario jobs and return 429 when full
+def test_create_scenario_returns_429_when_pending_queue_full(client, monkeypatch):
+    monkeypatch.setattr(scenario_service, "count_pending_scenarios", lambda: 999, raising=False)
+    monkeypatch.setattr(scenario_service, "MAX_PENDING_SCENARIOS", 5, raising=False)
+    # If count_pending_scenarios doesn't exist yet, test still checks HTTP 429.
+    res = client.post(
+        "/api/scenarios",
+        json={"incident_lat": 12.9781, "incident_lon": 77.5696, "agency": "fire"},
+    )
+    assert res.status_code == 429
+
+
+# Blocker 2: data_service.dataset_sha256 exists and invalidates scenario cache key
+def test_data_service_exposes_dataset_sha256_for_cache_key():
+    from backend.services.data_service import data_service
+
+    digest = data_service.dataset_sha256
+    assert isinstance(digest, str) and len(digest) == 64
+
+    key_a = scenario_service.compute_scenario_cache_key(
+        12.9781, 77.5696, "fire", 5.0, "time", 5, "Fire"
+    )
+    key_explicit = scenario_service.compute_scenario_cache_key(
+        12.9781, 77.5696, "fire", 5.0, "time", 5, "Fire", dataset_sha256=digest
+    )
+    assert key_a == key_explicit
+    key_b = scenario_service.compute_scenario_cache_key(
+        12.9781, 77.5696, "fire", 5.0, "time", 5, "Fire", dataset_sha256="0" * 64
+    )
+    assert key_a != key_b
+
+
+# Blocker 3: Incident trace runs on candidate edges, not the finished MST
+@pytest.mark.usefixtures("mock_osrm")
+def test_incident_trace_uses_candidate_edges_not_finished_mst():
+    from backend.services.simulator_service import SimulatorService
+
+    sc_id = scenario_service.create_and_run_scenario(
+        incident_lat=12.9781,
+        incident_lon=77.5696,
+        incident_label="Majestic Fire Check",
+        agency="fire",
+        radius_km=6.0,
+        optimization_mode="time",
+        k_param=5,
+        async_mode=False,
+    )
+    trace = SimulatorService.get_algorithm_trace("incident", "kruskal", scenario_id=sc_id)
+    v_count = trace["vertex_count"]
+    assert v_count >= 4
+    rejected = [ev for ev in trace["events"] if ev["event_type"] == "EDGE_REJECTED"]
+    # On a complete graph of V >= 4 vertices, Kruskal MUST consider and reject cycle edges.
+    assert len(rejected) > 0
+
+
+# Blocker 4: Compromise mode validates optimality against its own compromise weights
+@pytest.mark.usefixtures("mock_osrm")
+def test_compromise_mode_validates_against_compromise_weights():
+    sc_id = scenario_service.create_and_run_scenario(
+        incident_lat=12.9781,
+        incident_lon=77.5696,
+        incident_label="Majestic Compromise Check",
+        agency="fire",
+        radius_km=6.0,
+        optimization_mode="compromise",
+        k_param=5,
+        async_mode=False,
+    )
+    res = scenario_service.get_scenario_result(sc_id)
+    assert res["validation"]["structural"]["is_valid_tree"] is True
+    assert res["validation"]["optimality"]["is_optimal"] is True
+    assert res["validation"]["optimality"].get("weight_key") == "compromise_weight"
+
+
+# Blocker 5: BLOCKED scenarios return a final status code (503) instead of 202
+def test_blocked_scenario_returns_final_status_code(client, monkeypatch):
+    import sys
+
+    scenarios_mod = sys.modules["backend.routes.scenarios_bp"]
+    monkeypatch.setattr(scenarios_mod, "get_scenario_result", lambda sid: None)
+    monkeypatch.setattr(
+        scenarios_mod,
+        "get_scenario_status",
+        lambda sid: {
+            "status": "BLOCKED",
+            "error_message": "Routing service offline",
+            "stage_index": 4,
+            "stage_name": "Routing Service Offline",
+        },
+    )
+    res = client.get("/api/scenarios/blocked-id")
+    assert res.status_code == 503
+    assert res.get_json()["success"] is False
+
+
+# Blocker 6: No wildcard CORS; basic security headers present
+def test_no_wildcard_cors_and_security_headers_present(client):
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    assert res.headers.get("Access-Control-Allow-Origin") != "*"
+    assert res.headers.get("X-Content-Type-Options") == "nosniff"
+    assert res.headers.get("X-Frame-Options") == "DENY"
+    assert res.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"

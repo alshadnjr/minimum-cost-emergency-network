@@ -100,10 +100,10 @@ class SimulatorService:
         inc = scenario_res.get("incident", {})
         inc_coords = [inc.get("latitude", 12.9781), inc.get("longitude", 77.5696)]
 
-        # Extract graph vertices & candidates
+        # Extract graph vertices & full candidate edges (fall back to MST edges only for legacy rows)
         ranking = scenario_res.get("dispatch_ranking", [])
         net_mst = scenario_res.get("network_mst", {})
-        raw_edges = net_mst.get("edges", [])
+        raw_edges = scenario_res.get("candidate_edges") or net_mst.get("edges", [])
 
         # Build vertex list
         facs_by_id = {f["facility_id"]: f for f in data_service.load_facilities()}

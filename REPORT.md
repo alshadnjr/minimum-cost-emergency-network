@@ -32,18 +32,30 @@ PR: https://github.com/alshadnjr/minimum-cost-emergency-network/pull/1
 9. **Relative paths in scripts**: replaced hardcoded `c:\Users\DHAIRYA\...` paths with `Path(__file__).resolve().parent.parent` in `scripts/test_fresh_osrm.py`, `scripts/measure_performance.py`, `scripts/diagnose_map_blank_screen.py`, `scripts/test_complete_acceptance.py`, `scripts/verify_scenario_measurements.py`, and `scripts/investigate_discrepancy.py`.
 10. **License removed**: deleted `LICENSE` and removed the MIT badge from `README.md` pending authorship confirmation. All credits and OpenStreetMap attribution are preserved.
 
+### Final Merge Blockers Fixed
+All 6 reported blockers were verified as real with failing tests in `tests/test_security_and_regressions.py` before fixing (`14 failed` before fix, `128 passed` after):
+1. **Input caps, study region bounds, and pending job cap** (`backend/routes/scenarios_bp.py`, `backend/services/scenario_service.py`): capped `incident_label` and `incident_category` at `200` chars (`400`), validated coordinates against `LAT_BOUNDS` (`12.70..13.30`) and `LON_BOUNDS` (`77.30..77.90`) from `src/geocoding.py` (`400`), and added `MAX_PENDING_SCENARIOS = 8` / `count_pending_scenarios()` returning `429` when full.
+2. **Dataset SHA-256 cache invalidation** (`backend/services/data_service.py`, `backend/services/scenario_service.py`): added cached `dataset_sha256` property on `DataService` and removed the `try/except` fallback that swallowed missing attribute errors in `compute_scenario_cache_key`.
+3. **Incident trace on candidate edges** (`backend/services/scenario_service.py`, `backend/services/simulator_service.py`): stored `candidate_edges` in `scenario_result` and updated `SimulatorService._get_incident_trace` to run on `candidate_edges` (falling back to MST edges only for legacy rows). Verified Kruskal emits `EDGE_REJECTED` events on complete incident graphs.
+4. **Compromise mode optimality validation** (`backend/services/scenario_service.py`): computed exact compromise weights `k * s_t * d_star + (10 - k) * s_d * t_star` for LCA validation and recorded `weight_key` in `validation.optimality`.
+5. **Final status code for `BLOCKED` scenarios** (`backend/routes/scenarios_bp.py`): `GET /api/scenarios/<id>` now returns `503` with `success: False` instead of `202` when status is `BLOCKED`.
+6. **Removed wildcard CORS & added security headers** (`backend/flask_app.py`): removed `Access-Control-Allow-Origin: *` (frontend is same-origin) and added `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy: geolocation=(), microphone=(), camera=()`.
+
 ## Verification
 
-- **Regression tests before fixes** (`pytest tests/test_security_and_regressions.py -q --tb=line`): `17 failed, 1 passed`.
-- **Full offline test suite** (`rm -f data/cache/routes.db data/scenarios.db && OSRM_BASE_URL=http://127.0.0.1:1 .venv/bin/pytest -q`): `114 passed in 6.23s`.
-- **Lint** (`ruff check --select F401 src/ backend/ app.py tests/`): `0` errors.
-- **Playwright** (`PORT=5055`): `scripts/test_error_handling_playwright.py` and `scripts/test_simulator_playwright.py` passed with `0` uncaught JS errors.
+- **Regression tests before fixes** (`pytest tests/test_security_and_regressions.py -q --tb=line`): Round 2 security tests `17 failed, 1 passed`; Round 4 merge-blocker tests `14 failed`.
+- **Full offline test suite** (`rm -f data/cache/routes.db data/scenarios.db && OSRM_BASE_URL=http://127.0.0.1:1 .venv/bin/pytest -q`): `128 passed in 5.56s`.
+- **Lint** (`ruff check --select F401 src/ backend/ app.py tests/`): `All checks passed!`.
+- **Playwright** (`PORT=5056` after CORS/header changes): `scripts/test_error_handling_playwright.py` passed (error banner shown, retry recovered `1,255` facilities). Previously `scripts/test_simulator_playwright.py` also passed (`1,990` trace events, `0` uncaught JS errors).
+- **Docker** (local build verified): non-root `uid=999(appuser)`, writable `/app/data`, `streamlit installed: False`, HTTP `200` on `/`, `/api/health`, `/api/facilities`, `/api/mst/full`, `/api/benchmarks`.
 - **Secret scan** (`gitleaks detect --source . --verbose`): no leaks found.
-- **Dependency audit** (`pip-audit -r requirements.txt`): `pillow 13.0.0` (`CVE-2026-137940`, no fix version published yet, transitive via `streamlit`).
+- **Dependency audit** (`pip-audit -r requirements.txt`): `pillow 13.0.0` (`CVE-2026-137940`, no fix version published yet, transitive via `streamlit`; not installed in the Flask Docker image).
 
-## Deferred to a Later PR
+## Deferred ("Can Wait") Items
 
 - Consolidating duplicate MST implementations between `src/mst_network.py` and `backend/services/graph_engine.py`.
 - Full `ruff` lint cleanup (remaining `F841` unused local variables and style rules) and full `mypy` cleanup across `backend/services/*.py` (33 pre-existing warnings).
 - Historical pytest output transcripts in `docs/*.md` and `*_evidence_report.md` still contain original Windows path logs from when those reports were captured.
 - Legacy Playwright scripts (`scripts/e2e_browser_test.py`, `scripts/capture_browser_evidence.py`, `test_phase1*.py`, etc.) still specify `channel="msedge"`.
+- Adding Content-Security-Policy (CSP) once inline scripts/styles in `frontend/index.html` are reviewed or migrated.
+- Real screenshots of the Streamlit dashboard and Flask web UI.

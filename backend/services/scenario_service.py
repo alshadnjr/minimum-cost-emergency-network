@@ -35,6 +35,19 @@ from backend.services.routing_service import (
 
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 DB_PATH = DATA_DIR / "scenarios.db"
+MAX_PENDING_SCENARIOS = 8
+
+
+def count_pending_scenarios() -> int:
+    """Return the number of currently pending or running scenario jobs."""
+    conn = get_scenario_db()
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM scenarios WHERE status IN ('PENDING', 'RUNNING')"
+        ).fetchone()
+        return int(row[0]) if row else 0
+    finally:
+        conn.close()
 
 # Fuel rates per kilometer (assumed project parameters)
 ASSUMED_FUEL_RATES = {
@@ -107,11 +120,8 @@ def compute_scenario_cache_key(
     """Generate deterministic provenance cache key based on all computation-relevant inputs."""
     norm_agency = normalize_agency(agency)
     if dataset_sha256 is None:
-        try:
-            from backend.services.data_service import data_service
-            dataset_sha256 = data_service.dataset_sha256 or "canonical_bbmp"
-        except Exception:
-            dataset_sha256 = "canonical_bbmp"
+        from backend.services.data_service import data_service
+        dataset_sha256 = data_service.dataset_sha256
     raw = (
         f"{incident_lat:.5f}_{incident_lon:.5f}_{norm_agency}_{radius_km:.2f}_"
         f"{optimization_mode}_{k_param}_{incident_category}_{algorithm.lower()}_{dataset_sha256}_"
@@ -444,9 +454,30 @@ def execute_scenario_pipeline(
         update_stage(6, "Validating Optimality & Cycle Property")
         active_edges = selected_mst_res["mst_edges"]
         struct_val = validate_mst_structural(vertex_ids, active_edges)
-        oracle = LCABinaryLiftingOracle(vertex_ids, active_edges, weight_key="weight")
-        eval_edges = time_edges if optimization_mode == "time" else dist_edges
+        if optimization_mode == "compromise":
+            tradeoff_ref = selected_mst_res["tradeoff_sweep"]
+            t_star = int(tradeoff_ref["t_star_ds"])
+            d_star = int(tradeoff_ref["d_star_dm"])
+            eval_edges = []
+            for e in time_edges:
+                e_copy = dict(e)
+                s_t = int(e.get("s_t_ds", e["duration_ds"]))
+                s_d = int(e.get("s_d_dm", e["distance_dm"]))
+                e_copy["compromise_weight"] = (
+                    k_param * s_t * d_star
+                    + (10 - k_param) * s_d * t_star
+                )
+                eval_edges.append(e_copy)
+            eval_weight_key = "compromise_weight"
+        elif optimization_mode == "time":
+            eval_edges = time_edges
+            eval_weight_key = "weight"
+        else:
+            eval_edges = dist_edges
+            eval_weight_key = "weight"
+        oracle = LCABinaryLiftingOracle(vertex_ids, active_edges, weight_key=eval_weight_key)
         optimality_cert = oracle.verify_cycle_property(eval_edges, active_edges)
+        optimality_cert["weight_key"] = eval_weight_key
 
         # Stage 7: Direct Dispatch Ranking (Independent of MST)
         update_stage(7, f"Ranking Dispatch Candidates ({len(eligible_candidates)} facilities)")
@@ -582,6 +613,20 @@ def execute_scenario_pipeline(
                 "from_cache": False,
             },
             "dispatch_ranking": dispatch_rows,
+            "candidate_edges": [
+                {
+                    "u": e["u"],
+                    "v": e["v"],
+                    "s_t_ds": e.get("s_t_ds", e.get("duration_ds")),
+                    "s_d_dm": e.get("s_d_dm", e.get("distance_dm")),
+                    "duration_ds": e.get("duration_ds", e.get("s_t_ds")),
+                    "distance_dm": e.get("distance_dm", e.get("s_d_dm")),
+                    "t_avg_min": e.get("t_avg_min"),
+                    "d_avg_km": e.get("d_avg_km"),
+                    "compromise_weight": e.get("compromise_weight"),
+                }
+                for e in (eval_edges if optimization_mode == "compromise" else symmetric_edges)
+            ],
             "network_mst": {
                 "algorithm": selected_mst_res["algorithm"],
                 "algorithm_selected": selected_algorithm,

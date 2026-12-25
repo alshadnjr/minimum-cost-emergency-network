@@ -1,5 +1,6 @@
 """Data service for loading, caching, and querying emergency network datasets."""
 import csv
+import hashlib
 import threading
 from typing import Dict, List, Optional, Any
 
@@ -16,6 +17,22 @@ class DataService:
         self._facilities_by_id: Optional[Dict[str, Dict[str, Any]]] = None
         self._facilities_by_agency: Optional[Dict[str, List[Dict[str, Any]]]] = None
         self._global_mst_cache: Dict[str, Dict[str, Any]] = {}
+        self._dataset_sha256: Optional[str] = None
+        self._dataset_sha256_key: Optional[tuple] = None
+
+    @property
+    def dataset_sha256(self) -> str:
+        """Return SHA-256 hex digest of the facilities CSV (cached by mtime + size)."""
+        csv_path = self.config.FACILITIES_CSV
+        stat = csv_path.stat()
+        key = (stat.st_mtime_ns, stat.st_size)
+        with self._lock:
+            if self._dataset_sha256 is not None and self._dataset_sha256_key == key:
+                return self._dataset_sha256
+            digest = hashlib.sha256(csv_path.read_bytes()).hexdigest()
+            self._dataset_sha256 = digest
+            self._dataset_sha256_key = key
+            return digest
 
     def normalize_agency(self, agency_str: Optional[str]) -> Optional[str]:
         """Normalize an agency query string to its canonical key."""
