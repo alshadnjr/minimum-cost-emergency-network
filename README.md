@@ -6,8 +6,6 @@ Prim vs Kruskal Minimum Spanning Tree (MST) network modeling 1,255 Bengaluru eme
 
 No live demo exists yet; deployment steps for Render and Docker are in [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md).
 
-![Dashboard overview showing facility counts, MST edge count, total distance, and validation status](screenshots/01_dashboard.png)
-
 ## Key results
 
 From `results/validation_report.json` and `results/benchmark.json` (10 repeated runs, edge generation excluded):
@@ -33,17 +31,9 @@ Absolute distance difference between Prim and Kruskal: `5.68e-14 km`.
 - Flask web server and REST API serving `frontend/` plus health, facilities, global MST, benchmark, and scenario endpoints.
 - Optional OSRM routing integration with local SQLite caching (`data/cache/routes.db`, `data/scenarios.db`).
 
-## Screenshots and demo
+## Demo
 
 [Watch the 60-second demo video (demo/demo.mp4, 1.7 MB)](demo/demo.mp4)
-
-![Emergency facilities map across Bengaluru with color-coded hospitals, police stations, and fire stations](screenshots/02_facilities_map.png)
-
-![Minimum Spanning Tree computed with Prim's algorithm](screenshots/03_mst_prim.png)
-
-![Minimum Spanning Tree computed with Kruskal's algorithm](screenshots/04_mst_kruskal.png)
-
-![Prim vs Kruskal comparison table and validation results](screenshots/05_comparison.png)
 
 ## Quick start
 
