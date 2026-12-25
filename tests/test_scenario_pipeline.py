@@ -2,8 +2,11 @@
 Test suite for scenario execution pipeline, OSRM road measurements,
 dispatch ranking, MST validation, and compromise optimization.
 """
+import pytest
 from backend.services import scenario_service as ss
 from backend.services import graph_engine as ge
+
+pytestmark = pytest.mark.usefixtures("mock_osrm")
 
 
 def test_scenario_pipeline_execution():

@@ -3,6 +3,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from typing import Optional
 
 # Ensure project root is in sys.path
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -15,7 +16,7 @@ from backend.config import Config
 from backend.routes import health_bp, facilities_bp, network_bp, scenarios_bp
 
 
-def create_app(config: Config = None) -> Flask:
+def create_app(config: Optional[Config] = None) -> Flask:
     """Create and configure the Flask web application."""
     config = config or Config()
     frontend_dir = config.FRONTEND_DIR

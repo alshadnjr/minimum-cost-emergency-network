@@ -3,6 +3,8 @@ import json
 from backend.services.simulator_service import SimulatorService
 from backend.flask_app import create_app
 
+pytestmark = pytest.mark.usefixtures("mock_osrm")
+
 @pytest.fixture
 def client():
     app = create_app()
