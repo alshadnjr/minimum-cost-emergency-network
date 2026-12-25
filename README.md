@@ -33,7 +33,9 @@ Absolute distance difference between Prim and Kruskal: `5.68e-14 km`.
 
 ## Demo
 
-[Watch the 60-second demo video (demo/demo.mp4, 1.7 MB)](demo/demo.mp4)
+![Demo walkthrough of the Minimum-Cost Emergency Communication Network Streamlit app showing the dashboard, facilities map search, Prim and Kruskal MST networks, and comparison results](demo/demo.gif)
+
+[Watch the full-resolution 60-second demo video (demo/demo.mp4, 1.7 MB)](demo/demo.mp4)
 
 ## Quick start
 
