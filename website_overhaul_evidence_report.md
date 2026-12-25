@@ -33,7 +33,7 @@ The following table catalogs every file modified or generated during the Website
 ### A. Screen Dimming & Blurring Prevention (CSS Overhaul)
 **Defect:** Streamlit's default rerun lifecycle applies opacity reductions (`opacity: 0.65` or lower) and transition delays to containers with `data-st-updating="true"`, causing visible white flashes and blurred content whenever a map was clicked or a radio button toggled.
 
-**Implementation in [`app.py`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/app.py#L135-L150):**
+**Implementation in [`app.py`](./app.py#L135-L150):**
 ```css
 /* Prevent unwanted dimming, opacity drops, or blurring during Streamlit reruns and updates */
 .stApp,
@@ -58,7 +58,7 @@ iframe {
 ### B. Single-Click MST Edge Hit-Testing & Selection
 **Defect:** MST connections rendered as 2.2px GeoJSON lines were virtually impossible to click directly. Any click that missed the line by a couple of pixels was classified as a general map click (`last_clicked`) rather than an object click (`last_object_clicked`), causing Streamlit to ignore the selection.
 
-**Implementation in [`app.py`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/app.py#L425-L465) & [`app.py`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/app.py#L1250-L1280):**
+**Implementation in [`app.py`](./app.py#L425-L465) & [`app.py`](./app.py#L1250-L1280):**
 1. `st_folium` was updated to capture both object clicks and canvas clicks:
    ```python
    map_data = st_folium(
@@ -120,7 +120,7 @@ iframe {
 ## 3. Caching and Performance
 
 ### Implementation of `get_prepared_mst(algo)`
-Located in [`app.py`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/app.py#L340-L345):
+Located in [`app.py`](./app.py#L340-L345):
 ```python
 @st.cache_data(show_spinner=False)
 def get_prepared_mst(algo: str):
@@ -142,7 +142,7 @@ def get_prepared_mst(algo: str):
 ## 4. Routing Correction ($D_{\text{road}} \ge D_{\text{haversine}}$)
 
 ### Implementation
-Located in [`src/transportation_cost.py`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/src/transportation_cost.py#L165-L235):
+Located in [`src/transportation_cost.py`](./src/transportation_cost.py#L165-L235):
 ```python
 hav_km = haversine_km(lat1, lon1, lat2, lon2)
 
@@ -215,13 +215,13 @@ return res
 ## 5. Geocoding Verification
 
 ### Exact Jayanagar Metro Landmark Registry Entry
-In [`src/geocoding.py`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/src/geocoding.py#L48):
+In [`src/geocoding.py`](./src/geocoding.py#L48):
 ```python
 "jayanagar metro": (12.92980, 77.58010, "Jayanagar Metro Station (Green Line), Bengaluru"),
 ```
 
 ### Token Collision Elimination
-The root cause of "Jayanagar Metro" erroneously matching "Silk Institute Metro" was a single-token fuzzy match on `"metro"`. This was corrected by defining `GENERIC_TERMS` in [`src/geocoding.py`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/src/geocoding.py#L90-L95):
+The root cause of "Jayanagar Metro" erroneously matching "Silk Institute Metro" was a single-token fuzzy match on `"metro"`. This was corrected by defining `GENERIC_TERMS` in [`src/geocoding.py`](./src/geocoding.py#L90-L95):
 ```python
 GENERIC_TERMS = {
     "metro", "station", "road", "cross", "circle", "junction", "layout",
@@ -338,9 +338,9 @@ Local Kruskal Median (10 runs): 7.778 ms
 ### Exact Terminal Output (52/52 Milestone Execution)
 ```
 ============================= test session starts =============================
-platform win32 -- Python 3.11.3, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\DHAIRYA\AppData\Local\Programs\Python\Python311\python.exe
+platform win32 -- Python 3.11.3, pytest-9.2.0, pluggy-1.7.0 -- python
 cachedir: .pytest_cache
-rootdir: C:\Users\DHAIRYA\Downloads\minimum_cost_emergency_network\minimum_cost_emergency_network
+rootdir: .
 plugins: anyio-4.16.0
 collecting ... collected 52 items
 
@@ -413,7 +413,7 @@ tests/test_transportation_cost.py::test_aggregate_expenditure_round_trip_handlin
 
 ## 8. Playwright Evidence
 
-The complete browser audit script [`run_master_browser_audit.py`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/run_master_browser_audit.py) executed headlessly using Microsoft Edge / Chromium.
+The complete browser audit script [`run_master_browser_audit.py`](./run_master_browser_audit.py) executed headlessly using Microsoft Edge / Chromium.
 
 ### Execution Log Summary
 ```
@@ -492,7 +492,7 @@ Master browser audit complete! ALL 26 CHECKS FULLY VERIFIED.
 | 26 | Cost Analysis | Active external clickable hyperlinks to official research sources and media reports | **PASSED** |
 
 ### Audit Screenshots Generated
-Located in [`screenshots/audit/`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/screenshots/audit/):
+Located in [`screenshots/audit/`](./screenshots/audit/):
 1. `01_dashboard.png` (92 KB) — Dashboard metrics & facility distribution
 2. `02_facilities_map.png` (843 KB) — Interactive map with positive & negative search states
 3. `03_mst_network.png` (137 KB) — MST network view, edge inspector, and Fire Engine costs
@@ -555,13 +555,13 @@ In accordance with academic standards, the following technical and operational l
 ### Working Directory
 The application **must** be launched from the project subfolder containing `app.py`:
 ```
-c:\Users\DHAIRYA\Downloads\minimum_cost_emergency_network\minimum_cost_emergency_network
+.
 ```
 
 ### Exact Terminal Launch Command
 ```powershell
-cd "c:\Users\DHAIRYA\Downloads\minimum_cost_emergency_network\minimum_cost_emergency_network"
-& "C:\Users\DHAIRYA\AppData\Local\Programs\Python\Python311\python.exe" -m streamlit run app.py --server.headless true --server.port 8501
+cd "."
+& "python" -m streamlit run app.py --server.headless true --server.port 8501
 ```
 
 ### Access URL

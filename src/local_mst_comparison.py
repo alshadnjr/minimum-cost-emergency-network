@@ -14,7 +14,7 @@ from typing import Dict, Any, Tuple
 import pandas as pd
 import numpy as np
 
-from src.mst_network import haversine_km, build_complete_edges, prim_mst, kruskal_mst
+from src.mst_network import build_complete_edges, prim_mst, kruskal_mst
 
 
 def build_local_comparison_graph(

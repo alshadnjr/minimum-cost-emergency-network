@@ -1,105 +1,164 @@
-# Minimum-Cost Emergency Communication Network (MST Optimization)
+# Minimum-Cost Emergency Communication Network
 
-Models **1,255 Bengaluru emergency facilities** (**1,097** hospitals, **138** police stations, and **20** fire stations) as a complete undirected weighted graph ($K_{1255}$ with **786,885** candidate edges) using spherical Haversine straight-line distances ($R = 6371.0088\text{ km}$), constructs Minimum Spanning Trees from scratch with custom **Prim** and **Kruskal** implementations ([src/mst_network.py](src/mst_network.py)), validates both trees independently ([src/validation.py](src/validation.py)), benchmarks runtime ([benchmark.py](benchmark.py)), and provides both a **four-page Streamlit dashboard** ([app.py](app.py)) and a **Flask web application & API** ([backend/flask_app.py](backend/flask_app.py), [frontend/](frontend/)).
+Prim vs Kruskal Minimum Spanning Tree (MST) network modeling 1,255 Bengaluru emergency facilities with a Streamlit dashboard and Flask API.
 
-## Streamlit Dashboard Screens (`app.py`)
+[![CI](https://github.com/alshadnjr/minimum-cost-emergency-network/actions/workflows/ci.yml/badge.svg)](https://github.com/alshadnjr/minimum-cost-emergency-network/actions/workflows/ci.yml)
 
-1. **Dashboard** — network KPIs, facility category breakdown, MST totals, and project overview.
-2. **Facilities Map** — interactive geospatial map and searchable facility inspector.
-3. **MST Network** — interactive Prim / Kruskal spanning tree selector and map visualization.
-4. **Comparison & Validation** — Prim vs. Kruskal metric comparison, runtime charts, and automated validation checks.
+## Screenshots
 
-![Dashboard](screenshots/final/01_dashboard.png)
-![Facilities Map](screenshots/final/02_facilities_map.png)
-![MST Network (Prim)](screenshots/final/04_mst_prim.png)
-![Comparison & Validation](screenshots/final/06_compare_results.png)
+TODO: Capture and commit real screenshots of the Streamlit dashboard and Flask web UI (the previously referenced `screenshots/final/` directory is not present in this repository).
 
-## Flask Web Backend & Services (`backend/` & `frontend/`)
+## Hosted Demo Deployment (Config Prepared, Not Deployed)
 
-- **Flask entrypoint:** [backend/flask_app.py](backend/flask_app.py) serves the static frontend (`frontend/index.html` and `frontend/assets/`) and registers API blueprints from `backend/routes/` (`health`, `facilities`, `network`, `scenarios_bp`).
-- **Services (`backend/services/`):**
-  - `routing_service.py` — OSRM Table/Route API integration with local SQLite route caching at `data/cache/routes.db`.
-  - `scenario_service.py` & `simulator_service.py` — incident scenario orchestration and SQLite persistence at `data/scenarios.db`.
-  - `graph_engine.py`, `audit_service.py`, `data_service.py` — graph optimization, LCA validation, dataset auditing, and facility loading.
+Deployment configuration is prepared for the Flask web app and API (`backend.flask_app:create_app()`), which serves both `frontend/` and `/api/*`. No live deployment has been created yet.
 
-> **Note:** `data/scenarios.db` and `data/cache/routes.db` are excluded from this repository and are **created automatically on first run**.
+### Option A: Render (`render.yaml`)
 
-## Key Results
+1. Sign in to Render and connect `alshadnjr/minimum-cost-emergency-network`.
+2. Choose **New -> Blueprint** and point it to `render.yaml` on the target branch.
+3. Confirm the web service uses:
+   - Build command: `pip install --upgrade pip && pip install -r requirements-web.txt`
+   - Start command: `gunicorn -w 1 --threads 4 --timeout 120 -b 0.0.0.0:$PORT "backend.flask_app:create_app()"`
+   - Health check path: `/api/health`
+4. Optional: set `OSRM_BASE_URL` if you run a private OSRM server; otherwise the app falls back to public OSRM when reachable and creates local SQLite files (`data/cache/routes.db`, `data/scenarios.db`) on first run.
+5. After deploy, verify `GET /api/health` returns `200` and `/` loads the dashboard.
 
-From [results/validation_report.json](results/validation_report.json):
-- **Facilities (vertices):** `1,255`
-- **Candidate edges:** `786,885`
-- **Expected & produced MST edges:** `1,254` (both Prim and Kruskal)
-- **Prim total distance:** `480.1784 km` (`480.1783984126185 km`, runtime `5.1676 s`)
-- **Kruskal total distance:** `480.1784 km` (`480.17839841261844 km`, runtime `1.5836 s`)
-- **Absolute difference:** `5.6843e-14 km` (`totals_agree: true`, `validation_passed: true`)
+### Option B: Docker (`Dockerfile`)
 
-From [results/benchmark.json](results/benchmark.json) (10 runs, edge generation excluded, Python `3.14.7` on `macOS-26.3-arm64`):
-- **Prim:** min `4.9383 s`, median `5.0293 s`, mean `5.0494 s`, stdev `0.077 s`
-- **Kruskal:** min `1.5609 s`, median `1.5811 s`, mean `1.5834 s`, stdev `0.0168 s`
-
-## Project Structure
-
-```text
-minimum-cost-emergency-network-repo/
-├─ .gitignore
-├─ .streamlit/config.toml
-├─ README.md
-├─ app.py
-├─ run_analysis.py
-├─ benchmark.py
-├─ benchmark_phase1.py
-├─ requirements.txt
-├─ requirements-dev.txt
-├─ run_server.sh / run_server.bat
-├─ run_tests.sh / run_tests.bat
-├─ bengaluru_emergency_incidents_mst_study_area_gis_explorer.html
-├─ backend/                  # Flask app, routes/, services/ (routing & scenarios)
-├─ frontend/                 # Static web frontend served by Flask
-├─ src/                      # Core MST, validation, simulation, data quality, geocoding
-├─ tests/                    # Automated pytest suite
-├─ scripts/                  # Audit, verification, and benchmark scripts
-├─ data/processed/           # Processed emergency facility CSV and cost config
-├─ data_sources/             # Source register CSV with SHA-256 hashes
-├─ docs/                     # PROJECT_REPORT.md and architecture/methodology docs
-├─ reports/                  # Data quality & benchmark summaries
-├─ results/                  # MST edge CSVs, validation_report.json, benchmark.json
-└─ screenshots/final/        # Final dashboard screenshots
-```
-
-> **Generated CSV Note:** `results/complete_graph_edges.csv` (all `786,885` candidate edges) is excluded from Git and is regenerated locally by running `python run_analysis.py`.
-
-## Setup & Run Commands
-
-Install dependencies:
+The image installs only `requirements-web.txt` (Flask + gunicorn, no Streamlit), runs as non-root `appuser` with writable `/app/data`, uses `exec gunicorn -w 1 --threads 4`, and defines a `HEALTHCHECK` against `/api/health`.
 
 ```bash
-python -m pip install -r requirements.txt
+docker build -t emergency-network .
+docker run --rm -p 5000:5000 emergency-network
 ```
 
-Run the MST pipeline, benchmarks, data quality audit, tests, and Streamlit dashboard:
+Open `http://127.0.0.1:5000` and verify `http://127.0.0.1:5000/api/health`. Note that free/ephemeral container filesystems reset `data/cache/routes.db` and `data/scenarios.db` on restart unless a persistent volume is mounted at `/app/data`.
+
+## Problem
+
+Planning a minimum-length communication backbone across 1,255 emergency facilities (1,097 hospitals, 138 police stations, and 20 fire stations) yields a complete graph of 786,885 candidate edges. This project implements Prim and Kruskal algorithms from scratch, independently validates both trees, benchmarks their runtimes, and exposes interactive tools to explore local incident subgraphs.
+
+## Features
+
+- Custom Prim and Kruskal MST implementations (`src/mst_network.py`) using spherical Haversine distance (`R = 6371.0088 km`).
+- Optional `track_decisions=True` mode on `prim_mst` and `kruskal_mst` to record accepted and rejected edges while preserving the default 2-tuple return signature `(tree_df, total_weight_km)`.
+- Local incident comparison graph builder (`src/local_mst_comparison.py`) guaranteeing nearest hospital, police station, and fire station inclusion.
+- Independent MST validation (`src/validation.py`) checking edge count, connectivity, cycles, valid facility IDs, and weight accuracy.
+- Four-page Streamlit dashboard (`app.py`): Dashboard, Facilities Map, MST Network, and Comparison & Validation.
+- Flask web server and REST API (`backend/flask_app.py`) serving `frontend/` plus `/api/health`, `/api/facilities`, `/api/mst/full`, and scenario endpoints.
+- OSRM routing integration (`backend/services/routing_service.py`) with local SQLite route caching at `data/cache/routes.db` and scenario persistence at `data/scenarios.db` (created automatically on first run).
+
+## Quick Start
+
+```bash
+git clone https://github.com/alshadnjr/minimum-cost-emergency-network.git
+cd minimum-cost-emergency-network
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -r requirements-dev.txt
+```
+
+Run the test suite:
+
+```bash
+pytest -q
+```
+
+Run the Streamlit dashboard:
+
+```bash
+python -m streamlit run app.py
+```
+
+Run the Flask backend and web frontend (`http://127.0.0.1:5000`):
+
+```bash
+python backend/flask_app.py
+```
+
+Run the offline MST analysis pipeline, benchmark, and data quality audit:
 
 ```bash
 python run_analysis.py
 python benchmark.py
 python -m src.data_quality
-python -m pytest -v
-python -m streamlit run app.py
 ```
 
-Start the Flask web server & frontend (`http://127.0.0.1:5000`, requires `flask` installed):
+## Architecture
+
+```mermaid
+flowchart TD
+    Data["data/processed/emergency_facilities.csv"] --> Core["src/mst_network.py (Prim & Kruskal)"]
+    Core --> Local["src/local_mst_comparison.py"]
+    Core --> Validate["src/validation.py"]
+    Core --> Results["results/ (CSVs & JSON reports)"]
+    Core --> Streamlit["app.py (Streamlit Dashboard)"]
+    Data --> Flask["backend/flask_app.py (Flask API)"]
+    Flask --> Routing["backend/services/routing_service.py (OSRM + SQLite cache)"]
+    Flask --> Scenarios["backend/services/scenario_service.py (SQLite)"]
+    Flask --> Frontend["frontend/index.html & assets/"]
+```
+
+## Verified Results
+
+From `results/validation_report.json`:
+
+- Facilities (vertices): `1,255`
+- Candidate edges: `786,885`
+- Expected and produced MST edges: `1,254` (both Prim and Kruskal)
+- Prim total distance: `480.1783984126185 km` (runtime `5.1676 s`)
+- Kruskal total distance: `480.17839841261844 km` (runtime `1.5836 s`)
+- Absolute difference: `5.6843e-14 km` (`totals_agree: true`, `validation_passed: true`)
+
+## Tech Stack
+
+- **Core & Data:** Python, NumPy, pandas
+- **Dashboards & Web:** Streamlit, Folium, streamlit-folium, Plotly, Flask
+- **Routing & Persistence:** OSRM public API (optional), SQLite (`data/cache/routes.db`, `data/scenarios.db`)
+- **Testing & Lint:** pytest, ruff, GitHub Actions
+
+## Test Commands
 
 ```bash
-bash run_server.sh
+pytest -q
+ruff check --select F401 src/ backend/ app.py tests/
 ```
 
-*(Note: `run_server.sh` checks for `python3`/`python`, runs `pip install -r requirements.txt`, opens `http://127.0.0.1:5000`, and runs `backend/flask_app.py`.)*
+`pytest.ini` configures `testpaths = tests` and `pythonpath = .` so running `pytest` directly does not attempt to collect Playwright scripts in the repository root or `scripts/`.
 
-## Limitations & Documentation
+## Limitations
 
-- Edge weights represent **Haversine straight-line geographic distances in kilometres**, not road distance, construction cost, traffic conditions, or emergency response time.
-- See the full technical report in [docs/PROJECT_REPORT.md](docs/PROJECT_REPORT.md).
+- Edge weights in the global MST represent Haversine straight-line geographic distances in kilometres, not road distance, construction cost, traffic conditions, or emergency response time.
+- Road routing features in `backend/services/routing_service.py` depend on an external OSRM server when no local SQLite cache entry exists.
+- `pip-audit -r requirements.txt` reported one transitive vulnerability: `pillow 13.0.0` (`CVE-2026-137940`, no fix version published at scan time, pulled in via `streamlit`).
+- `results/complete_graph_edges.csv` (all 786,885 candidate edges) is excluded from Git and regenerated by `python run_analysis.py`.
+- Facility data is derived from OpenStreetMap, (c) OpenStreetMap contributors, ODbL.
 
-## Data Attribution
+## Roadmap
 
-Facility data derived from OpenStreetMap, © OpenStreetMap contributors, ODbL.
+- Add real captured screenshots of the Streamlit dashboard and Flask UI.
+- Consolidate duplicate MST implementations across `src/mst_network.py` and `backend/services/graph_engine.py`.
+- Complete full lint and `mypy` type-annotation cleanup across `backend/services/`.
+- Add a Playwright E2E CI job once browser dependencies are pinned.
+
+## Contributing
+
+1. Create a feature branch from `main`.
+2. Make focused changes and add or update tests in `tests/`.
+3. Run `ruff check --select F401 src/ backend/ app.py tests/` and `pytest -q`.
+4. Open a pull request describing the change and test output.
+
+## License
+
+No license is granted for this repository pending agreement from all project contributors. All OpenStreetMap data attribution remains intact.
+
+## Team Project
+
+This project was developed as a team academic project. Other contributors are not listed individually here.
+
+## My contributions
+
+- Built the Streamlit dashboard (`app.py`) with Prim and Kruskal map views.
+- Added independent MST validation checks (`src/validation.py`) and tests (`tests/test_mst.py`).
+- Added runtime benchmarking (`benchmark.py`) and facility data quality checks (`src/data_quality.py`).

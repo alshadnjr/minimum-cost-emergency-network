@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 import json
 
-ROOT = Path(r"c:\Users\DHAIRYA\Downloads\minimum_cost_emergency_network\minimum_cost_emergency_network")
+ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from backend.services.scenario_service import create_and_run_scenario, get_scenario_result

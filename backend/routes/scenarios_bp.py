@@ -4,11 +4,20 @@ Provides endpoints for scenario dispatch execution, progress polling,
 dispatch ranking, network backbone inspection, trade-off curves, algorithm traces,
 dataset audit, geocoding candidates, benchmarks, and methodology manifest.
 """
+import hmac
 import io
 import json
+import logging
+import math
+import os
+from pathlib import Path
 from flask import Blueprint, jsonify, request, Response
 
+logger = logging.getLogger(__name__)
+VALID_AGENCIES = {"hospital_clinic", "police", "fire"}
+
 from backend.services.audit_service import audit_facilities_dataset
+from backend.services import scenario_service
 from backend.services.scenario_service import (
     create_and_run_scenario,
     get_scenario_status,
@@ -18,7 +27,9 @@ from backend.services.scenario_service import (
     ASSUMED_FUEL_RATES,
 )
 from backend.services.routing_service import check_osrm_health
-from src.geocoding import KNOWN_LANDMARKS
+from src.geocoding import KNOWN_LANDMARKS, LAT_BOUNDS, LON_BOUNDS
+
+MAX_TEXT_LENGTH = 200
 
 scenarios_bp = Blueprint("scenarios", __name__, url_prefix="/api")
 
@@ -55,8 +66,11 @@ def get_global_mst_canonical():
     try:
         mst_data = data_service.get_global_mst(algo=algo)
         return jsonify({"success": True, "data": mst_data}), 200
-    except Exception as e:
-        return jsonify({"success": False, "error": {"code": "MST_ERROR", "message": str(e)}}), 500
+    except ValueError as ve:
+        return jsonify({"success": False, "error": {"code": "INVALID_ALGORITHM", "message": str(ve)}}), 400
+    except Exception:
+        logger.exception("Error retrieving global MST")
+        return jsonify({"success": False, "error": {"code": "MST_ERROR", "message": "An unexpected error occurred while loading the global MST."}}), 500
 
 
 @scenarios_bp.route("/geocode", methods=["GET"])
@@ -106,35 +120,65 @@ def geocode_query():
 @scenarios_bp.route("/scenarios", methods=["POST"])
 def create_scenario():
     """Create and trigger a new incident emergency simulation scenario."""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"success": False, "error": {"code": "INVALID_JSON", "message": "Request body must be a JSON object."}}), 400
+
     try:
         lat = float(data.get("incident_lat"))
         lon = float(data.get("incident_lon"))
     except (TypeError, ValueError):
         return jsonify({"success": False, "error": {"code": "INVALID_COORDINATES", "message": "Numeric 'incident_lat' and 'incident_lon' are required."}}), 400
+    if not (math.isfinite(lat) and math.isfinite(lon)) or not (-90.0 <= lat <= 90.0) or not (-180.0 <= lon <= 180.0):
+        return jsonify({"success": False, "error": {"code": "INVALID_COORDINATES", "message": "'incident_lat' must be within [-90, 90] and 'incident_lon' within [-180, 180]."}}), 400
+    if not (LAT_BOUNDS[0] <= lat <= LAT_BOUNDS[1]) or not (LON_BOUNDS[0] <= lon <= LON_BOUNDS[1]):
+        return jsonify({"success": False, "error": {"code": "OUT_OF_STUDY_REGION", "message": f"Coordinates must be inside the Bengaluru study region (lat {LAT_BOUNDS[0]}..{LAT_BOUNDS[1]}, lon {LON_BOUNDS[0]}..{LON_BOUNDS[1]})."}}), 400
 
     label = str(data.get("incident_label") or "Custom Incident Origin")
-    agency = str(data.get("agency") or "hospital_clinic")
+    if len(label) > MAX_TEXT_LENGTH:
+        return jsonify({"success": False, "error": {"code": "INVALID_LABEL", "message": f"incident_label must be at most {MAX_TEXT_LENGTH} characters."}}), 400
+    agency = str(data.get("agency") or "hospital_clinic").strip().lower()
+    if agency not in VALID_AGENCIES:
+        return jsonify({"success": False, "error": {"code": "INVALID_AGENCY", "message": f"Unknown agency. Allowed values: {sorted(VALID_AGENCIES)}."}}), 400
+
     incident_category = str(data.get("incident_category") or data.get("category") or "Medical Emergency")
+    if len(incident_category) > MAX_TEXT_LENGTH:
+        return jsonify({"success": False, "error": {"code": "INVALID_CATEGORY", "message": f"incident_category must be at most {MAX_TEXT_LENGTH} characters."}}), 400
     bypass_cache = bool(data.get("bypass_cache") or data.get("force_refresh") or False)
-    
+
     try:
         radius_km = float(data.get("radius_km", 5.0))
-        if radius_km < 0.5 or radius_km > 30.0:
-            return jsonify({"success": False, "error": {"code": "INVALID_RADIUS", "message": "radius_km must be between 0.5 and 30.0 km."}}), 400
-    except ValueError:
+    except (TypeError, ValueError):
         return jsonify({"success": False, "error": {"code": "INVALID_RADIUS", "message": "radius_km must be a valid number."}}), 400
+    if not math.isfinite(radius_km) or radius_km < 0.5 or radius_km > 30.0:
+        return jsonify({"success": False, "error": {"code": "INVALID_RADIUS", "message": "radius_km must be between 0.5 and 30.0 km."}}), 400
 
-    opt_mode = str(data.get("optimization_mode") or "time").lower()
+    opt_mode = str(data.get("optimization_mode") or "time").strip().lower()
     if opt_mode not in ("time", "distance", "compromise"):
-        opt_mode = "time"
+        return jsonify({"success": False, "error": {"code": "INVALID_OPTIMIZATION_MODE", "message": "optimization_mode must be 'time', 'distance', or 'compromise'."}}), 400
 
-    k_param = int(data.get("k_param", 5))
-    k_param = max(0, min(10, k_param))
+    raw_k = data.get("k_param", 5)
+    if isinstance(raw_k, bool):
+        return jsonify({"success": False, "error": {"code": "INVALID_K_PARAM", "message": "k_param must be an integer between 0 and 10."}}), 400
+    try:
+        k_param = int(raw_k)
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": {"code": "INVALID_K_PARAM", "message": "k_param must be an integer between 0 and 10."}}), 400
+    if k_param < 0 or k_param > 10:
+        return jsonify({"success": False, "error": {"code": "INVALID_K_PARAM", "message": "k_param must be between 0 and 10."}}), 400
 
-    algorithm = str(data.get("algorithm") or "auto").lower()
+    algorithm = str(data.get("algorithm") or "auto").strip().lower()
     if algorithm not in ("auto", "prim", "kruskal"):
-        algorithm = "auto"
+        return jsonify({"success": False, "error": {"code": "INVALID_ALGORITHM", "message": "algorithm must be 'auto', 'prim', or 'kruskal'."}}), 400
+
+    if scenario_service.count_pending_scenarios() >= scenario_service.MAX_PENDING_SCENARIOS:
+        return jsonify({
+            "success": False,
+            "error": {
+                "code": "TOO_MANY_PENDING_SCENARIOS",
+                "message": "Server scenario queue is full. Please retry once active jobs finish.",
+            },
+        }), 429
 
     # Trigger scenario
     sc_id = create_and_run_scenario(
@@ -163,7 +207,28 @@ def create_scenario():
 
 @scenarios_bp.route("/scenarios/cache/clear", methods=["POST"])
 def clear_cache_endpoint():
-    """Explicitly invalidate and purge the scenario provenance cache."""
+    """Explicitly invalidate and purge the scenario provenance cache (requires ADMIN_TOKEN)."""
+    admin_token = os.getenv("ADMIN_TOKEN", "").strip()
+    if not admin_token:
+        return jsonify({
+            "success": False,
+            "error": {
+                "code": "CACHE_CLEAR_DISABLED",
+                "message": "Cache clearing is disabled unless ADMIN_TOKEN is configured on the server.",
+            },
+        }), 403
+
+    auth_header = request.headers.get("Authorization", "")
+    provided = auth_header[7:].strip() if auth_header.startswith("Bearer ") else request.headers.get("X-Admin-Token", "").strip()
+    if not provided or not hmac.compare_digest(provided, admin_token):
+        return jsonify({
+            "success": False,
+            "error": {
+                "code": "UNAUTHORIZED",
+                "message": "Valid admin token is required to clear the scenario cache.",
+            },
+        }), 403
+
     deleted_count = clear_scenario_cache()
     return jsonify({
         "success": True,
@@ -199,13 +264,23 @@ def get_scenario_full_result(scenario_id):
         if not status_info:
             return jsonify({"success": False, "error": {"code": "SCENARIO_NOT_FOUND", "message": f"Scenario '{scenario_id}' not found."}}), 404
         if status_info["status"] == "FAILED":
+            logger.error("Scenario %s failed: %s", scenario_id, status_info.get("error_message"))
             return jsonify({
                 "success": False,
                 "error": {
                     "code": "PIPELINE_FAILED",
-                    "message": status_info.get("error_message") or "Scenario execution pipeline failed."
+                    "message": "Scenario execution pipeline failed. Check server logs for details."
                 }
             }), 500
+        if status_info["status"] == "BLOCKED":
+            return jsonify({
+                "success": False,
+                "status": "BLOCKED",
+                "error": {
+                    "code": "SCENARIO_BLOCKED",
+                    "message": "Scenario is blocked because the routing service is unavailable."
+                }
+            }), 503
         return jsonify({
             "success": True,
             "data": None,
@@ -294,36 +369,66 @@ def export_scenario(scenario_id):
 
 @scenarios_bp.route("/benchmarks", methods=["GET"])
 def get_algorithm_benchmarks():
-    """Return empirical runtime scalability benchmarks and complexity figures."""
+    """Return empirical runtime benchmarks loaded directly from results/benchmark.json."""
+    results_dir = Path(__file__).resolve().parent.parent.parent / "results"
+    bench_path = results_dir / "benchmark.json"
+    if not bench_path.exists():
+        return jsonify({
+            "success": False,
+            "error": {
+                "code": "BENCHMARK_NOT_FOUND",
+                "message": "Benchmark results file not found. Run benchmark.py first.",
+            },
+        }), 404
+
+    try:
+        bench_data = json.loads(bench_path.read_text(encoding="utf-8"))
+    except Exception:
+        logger.exception("Failed to read benchmark results from %s", bench_path)
+        return jsonify({
+            "success": False,
+            "error": {
+                "code": "BENCHMARK_READ_ERROR",
+                "message": "Unable to read benchmark results.",
+            },
+        }), 500
+
+    kruskal_median = bench_data.get("kruskal_seconds", {}).get("median")
+    prim_median = bench_data.get("prim_seconds", {}).get("median")
+    speedup = (
+        round(prim_median / kruskal_median, 2)
+        if kruskal_median and prim_median
+        else None
+    )
+
+    scalability_curve = []
+    scalability_path = results_dir / "scalability_results.json"
+    if scalability_path.exists():
+        try:
+            scalability_curve = json.loads(scalability_path.read_text(encoding="utf-8"))
+        except Exception:
+            logger.exception("Failed to read scalability results from %s", scalability_path)
+
     return jsonify({
         "success": True,
         "data": {
             "environment": {
-                "python_version": "3.11.3",
-                "os": "Windows",
-                "graph_model": "Complete Undirected Graph K_1255",
-                "total_vertices": 1255,
-                "total_edges": 786885,
+                "python_version": bench_data.get("python"),
+                "os": bench_data.get("platform"),
+                "graph_model": f"Complete Undirected Graph K_{bench_data.get('node_count')}",
+                "total_vertices": bench_data.get("node_count"),
+                "total_edges": bench_data.get("candidate_edge_count"),
+                "runs": bench_data.get("runs"),
+                "note": bench_data.get("note"),
             },
             "benchmarks": {
-                "kruskal_median_runtime_sec": 1.5811,
-                "prim_median_runtime_sec": 5.0293,
-                "empirical_speedup": 3.18,
-                "sorting_algorithm": "Mergesort / Timsort",
-                "heap_algorithm": "Binary Min-Heap (heapq)",
-                "dsu_optimizations": "Union by Rank + Full Path Compression",
-                "lca_oracle_complexity": "O((V + E) log V)",
-                "lca_verified_chords": 785631,
-                "lca_violations_count": 0,
+                "kruskal_median_runtime_sec": kruskal_median,
+                "prim_median_runtime_sec": prim_median,
+                "empirical_speedup": speedup,
+                "kruskal_seconds": bench_data.get("kruskal_seconds"),
+                "prim_seconds": bench_data.get("prim_seconds"),
             },
-            "scalability_curve": [
-                {"nodes": 50, "edges": 1225, "kruskal_ms": 1.8, "prim_ms": 2.9},
-                {"nodes": 100, "edges": 4950, "kruskal_ms": 8.4, "prim_ms": 14.1},
-                {"nodes": 250, "edges": 31125, "kruskal_ms": 52.3, "prim_ms": 94.6},
-                {"nodes": 500, "edges": 124750, "kruskal_ms": 221.0, "prim_ms": 480.2},
-                {"nodes": 1000, "edges": 499500, "kruskal_ms": 978.5, "prim_ms": 2490.1},
-                {"nodes": 1255, "edges": 786885, "kruskal_ms": 1581.1, "prim_ms": 5029.3},
-            ]
+            "scalability_curve": scalability_curve,
         }
     }), 200
 

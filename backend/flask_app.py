@@ -3,6 +3,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from typing import Optional
 
 # Ensure project root is in sys.path
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -15,7 +16,7 @@ from backend.config import Config
 from backend.routes import health_bp, facilities_bp, network_bp, scenarios_bp
 
 
-def create_app(config: Config = None) -> Flask:
+def create_app(config: Optional[Config] = None) -> Flask:
     """Create and configure the Flask web application."""
     config = config or Config()
     frontend_dir = config.FRONTEND_DIR
@@ -45,10 +46,11 @@ def create_app(config: Config = None) -> Flask:
             duration_ms = (time.perf_counter() - request._start_time) * 1000.0
             response.headers["X-Response-Time-Ms"] = f"{duration_ms:.2f}"
 
-        # Lightweight CORS headers for local APIs
-        response.headers["Access-Control-Allow-Origin"] = "*"
-        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-        response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+        # Basic security headers (compatible with same-origin frontend)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
         return response
 
     # Frontend serving routes

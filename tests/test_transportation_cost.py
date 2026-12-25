@@ -1,7 +1,6 @@
 """Unit tests for transportation cost model, vehicle rates, and road routing."""
 import math
 import pytest
-import pandas as pd
 
 from src.transportation_cost import (
     VEHICLE_RATES,

@@ -1,17 +1,18 @@
+import os
 import sys
 import time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-FLASK_BASE = "http://127.0.0.1:5000"
-ROOT = Path(r"c:\Users\DHAIRYA\Downloads\minimum_cost_emergency_network\minimum_cost_emergency_network")
+FLASK_BASE = os.getenv("FLASK_BASE", "http://127.0.0.1:5000")
+ROOT = Path(__file__).resolve().parent.parent
 SCREENSHOTS_DIR = ROOT / "reports" / "screenshots"
 SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
 
 def test_simulator_e2e():
     print("Beginning End-to-End Playwright Verification of Algorithm Construction Simulator...")
     with sync_playwright() as p:
-        browser = p.chromium.launch(channel="msedge", headless=True)
+        browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1440, "height": 920})
         page = context.new_page()
 

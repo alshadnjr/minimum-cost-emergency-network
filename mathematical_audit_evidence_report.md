@@ -9,7 +9,7 @@
 ## 1. Dataset and Graph Verification
 
 ### A. Facility Vertex Count & Distribution
-The facility dataset is loaded from [`data/processed/emergency_facilities.csv`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/data/processed/emergency_facilities.csv) using [`src/mst_network.py::load_facilities`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/src/mst_network.py#L14-L22):
+The facility dataset is loaded from [`data/processed/emergency_facilities.csv`](./data/processed/emergency_facilities.csv) using [`src/mst_network.py::load_facilities`](./src/mst_network.py#L14-L22):
 
 ```python
 REQUIRED = {'facility_id', 'facility_name', 'facility_type', 'latitude', 'longitude'}
@@ -40,7 +40,7 @@ def load_facilities(path):
 ---
 
 ### B. Complete Undirected Candidate Edge Generation
-Complete graph candidate edges are constructed via [`src/mst_network.py::build_complete_edges`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/src/mst_network.py#L24-L29):
+Complete graph candidate edges are constructed via [`src/mst_network.py::build_complete_edges`](./src/mst_network.py#L24-L29):
 
 ```python
 def build_complete_edges(nodes):
@@ -67,7 +67,7 @@ def build_complete_edges(nodes):
 ---
 
 ### C. Symmetry, Finiteness, and Non-Negativity of Weights
-The distance function in [`src/mst_network.py::haversine_km`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/src/mst_network.py#L8-L12) uses Earth radius $R = 6371.0088\text{ km}$ (IUGG mean Earth radius):
+The distance function in [`src/mst_network.py::haversine_km`](./src/mst_network.py#L8-L12) uses Earth radius $R = 6371.0088\text{ km}$ (IUGG mean Earth radius):
 ```python
 def haversine_km(lat1, lon1, lat2, lon2):
     p1, p2 = math.radians(lat1), math.radians(lat2)
@@ -388,7 +388,7 @@ Tested 785,631 non-tree edges in 22.96s. Violations found: 0
 
 ## 6. Independent Borůvka's Algorithm Verification
 
-An independent reference implementation of **Borůvka's parallel component-contraction algorithm (1926)** was constructed in [`tests/test_mst.py::test_independent_boruvka_oracle_cross_validation`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/tests/test_mst.py#L225-L265):
+An independent reference implementation of **Borůvka's parallel component-contraction algorithm (1926)** was constructed in [`tests/test_mst.py::test_independent_boruvka_oracle_cross_validation`](./tests/test_mst.py#L225-L265):
 
 ```python
 def boruvka_mst(nodes_df, edges_df):
@@ -454,7 +454,7 @@ k_norm = set(tuple(sorted([str(r.u), str(r.v)])) for r in kruskal_df.itertuples(
 ## 8. Local Incident Graph Verification ($K_{31}$)
 
 ### A. Selection Rule
-Constructed via [`src/local_mst_comparison.py::build_local_comparison_graph`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/src/local_mst_comparison.py#L20-L95):
+Constructed via [`src/local_mst_comparison.py::build_local_comparison_graph`](./src/local_mst_comparison.py#L20-L95):
 1. **Root Vertex (Index 0):** `INCIDENT_LOCATION` placed as the origin.
 2. **Guaranteed Multi-Agency Units:** Automatically selects the nearest hospital, nearest police station, and nearest fire station regardless of geographic radius.
 3. **Surrounding Facilities:** Selected within radius ($5.0\text{ km}$ baseline), capped at 30 facilities.
@@ -475,15 +475,15 @@ Tested at Forum Mall, Konankunte Cross (`12.89060°N, 77.57500°E`):
 
 The mathematical rationale interfaces are implemented in the following modules:
 
-1. **Prim Selection Rationale:** [`app.py::page_mst`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/app.py#L1180-L1195)
+1. **Prim Selection Rationale:** [`app.py::page_mst`](./app.py#L1180-L1195)
    - Displays: *"Selected via Cut Property: Minimum-weight eligible candidate link crossing the tree boundary to an unvisited facility vertex."*
-2. **Kruskal Component-Merging Rationale:** [`app.py::page_mst`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/app.py#L1185-L1195)
+2. **Kruskal Component-Merging Rationale:** [`app.py::page_mst`](./app.py#L1185-L1195)
    - Displays: *"Selected via Cycle Property: Minimum available candidate link merging two disjoint components without creating a cycle."*
-3. **Interactive Faculty Cycle-Property Inspector:** [`app.py::page_mst`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/app.py#L1305-L1355)
+3. **Interactive Faculty Cycle-Property Inspector:** [`app.py::page_mst`](./app.py#L1305-L1355)
    - Function: Lets faculty select any pair of facilities $(A, B)$ in Bengaluru.
    - If connected directly: confirms active MST edge and Haversine length.
    - If excluded: finds tree path via `find_tree_path`, calculates $\max_{e \in P_T} w(e)$, and proves that $w_{\text{max}} \le w(A, B)$, establishing why the direct link was rejected.
-4. **Kruskal 435 Rejected-Edge Breakdown:** [`app.py::page_simulation`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/app.py#L1935-L1945)
+4. **Kruskal 435 Rejected-Edge Breakdown:** [`app.py::page_simulation`](./app.py#L1935-L1945)
    - Expander activated when "Show Rejected Cycle-Forming Edges" is toggled, displaying candidate link names, distances, and cycle-avoidance reasons.
 
 ---
@@ -493,9 +493,9 @@ The mathematical rationale interfaces are implemented in the following modules:
 ### A. Complete Pytest Execution Log
 ```
 ============================= test session starts =============================
-platform win32 -- Python 3.11.3, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\DHAIRYA\AppData\Local\Programs\Python\Python311\python.exe
+platform win32 -- Python 3.11.3, pytest-9.2.0, pluggy-1.7.0 -- python
 cachedir: .pytest_cache
-rootdir: C:\Users\DHAIRYA\Downloads\minimum_cost_emergency_network\minimum_cost_emergency_network
+rootdir: .
 plugins: anyio-4.16.0
 collecting ... collected 64 items
 

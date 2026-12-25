@@ -1,15 +1,16 @@
+import os
 import sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-FLASK_BASE = "http://127.0.0.1:5000"
-ROOT = Path(r"c:\Users\DHAIRYA\Downloads\minimum_cost_emergency_network\minimum_cost_emergency_network")
+FLASK_BASE = os.getenv("FLASK_BASE", "http://127.0.0.1:5000")
+ROOT = Path(__file__).resolve().parent.parent
 SCREENSHOT_PATH = ROOT / "reports" / "screenshots" / "test_api_error_state.png"
 
 def test_deliberate_api_failure():
     print("Testing deliberate API failure and error recovery...")
     with sync_playwright() as p:
-        browser = p.chromium.launch(channel="msedge", headless=True)
+        browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1440, "height": 900})
         page = context.new_page()
 

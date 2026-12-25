@@ -283,16 +283,16 @@ The Playwright master browser audit (`run_master_browser_audit.py`) was executed
 Reviewers requested explicit confirmation of how the newly added mathematical audit UI elements are exercised:
 
 1. **Prim Selection Rationale:**
-   - *Location in Code:* [`app.py::page_mst`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/app.py#L1183-L1200)
+   - *Location in Code:* [`app.py::page_mst`](./app.py#L1183-L1200)
    - *Browser Verification:* Exercised under Check **7** and **8**. Selecting an edge in the MST Network inspector dynamically renders the `📐 Mathematical Selection Rationale (Prim's Algorithm)` block, explaining that the link was chosen via the **Cut Property** as the minimum-weight eligible link crossing the tree cut boundary.
 2. **Kruskal Selection Rationale:**
-   - *Location in Code:* [`app.py::page_mst`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/app.py#L1183-L1200)
+   - *Location in Code:* [`app.py::page_mst`](./app.py#L1183-L1200)
    - *Browser Verification:* Exercised under Check **5**. Toggling to Kruskal mode and inspecting an edge dynamically renders the `📐 Mathematical Selection Rationale (Kruskal's Algorithm)` block, explaining that the link was chosen via the **Cycle Property** as the minimum available link merging two disjoint components.
 3. **Interactive Faculty Cycle-Property Inspector Expander:**
-   - *Location in Code:* [`app.py::page_mst`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/app.py#L1305-L1355)
+   - *Location in Code:* [`app.py::page_mst`](./app.py#L1305-L1355)
    - *Browser Verification Nuance:* The expander *"🔬 Faculty Demonstration: Inspect Any Facility Pair & Cycle Property Exclusion Proof"* is rendered directly on Page 3 (MST Network). While Check 7 and Check 9 verify the interactive edge and vertex inspectors on that page, the internal dropdown selections inside this specific expander are exercised and mathematically verified via the 64-test pytest suite (`tests/test_mst.py`) and verified during interactive faculty walkthroughs rather than an isolated headless Playwright click.
 4. **Kruskal Rejected Cycle-Forming Edges Breakdown:**
-   - *Location in Code:* [`app.py::page_simulation`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/app.py#L1854-L1860) and [`app.py::page_simulation`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/app.py#L1935-L1950)
+   - *Location in Code:* [`app.py::page_simulation`](./app.py#L1854-L1860) and [`app.py::page_simulation`](./app.py#L1935-L1950)
    - *Browser Verification:* Explicitly exercised in Check **17–20** (`run_master_browser_audit.py` lines 300–305). The audit specifically targets and clicks the checkbox `label:has-text('Show Rejected Cycle-Forming Edges')`. This interaction triggers the dynamic generation of faint dashed red candidate lines on the Kruskal map and populates the expander table *"🚫 Inspect Kruskal Rejected Cycle-Forming Edges"* detailing the exact rejected edges, endpoint component IDs, and cycle-prevention justification.
 
 ---

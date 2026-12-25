@@ -5,11 +5,10 @@ OpenStreetMap (OSRM) with persistent disk caching, and transportation expenditur
 """
 import json
 import math
-import os
 import urllib.request
 import urllib.error
 from pathlib import Path
-from typing import Dict, Any, Optional, Tuple
+from typing import Dict, Any
 
 CACHE_FILE = Path(__file__).resolve().parent.parent / "data" / "cache" / "routes_cache.json"
 

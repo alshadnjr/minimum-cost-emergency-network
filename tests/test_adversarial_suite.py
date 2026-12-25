@@ -17,14 +17,12 @@ Verifies that all 15 required adversarial cases fail safely or handle boundary s
 14. Duplicate facility identifiers
 15. Zero or invalid compromise references
 """
-import pytest
 import math
 from backend.services.graph_engine import (
     kruskal_mst, prim_mst, LCABinaryLiftingOracle,
     validate_mst_structural, compute_compromise_tradeoff_sweep,
     haversine_km, round_half_up
 )
-from backend.services.routing_service import get_pairwise_measurements
 
 
 def test_adv_1_empty_graph():

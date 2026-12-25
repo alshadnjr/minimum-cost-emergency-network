@@ -6,12 +6,25 @@ and computes cryptographic dataset provenance.
 """
 import hashlib
 import math
+import threading
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Dict, Any, Optional, Tuple
 
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 FACILITIES_CSV = DATA_DIR / "processed" / "emergency_facilities.csv"
 EARTH_RADIUS_M = 6371008.8  # Earth radius in meters
+
+_AUDIT_CACHE_LOCK = threading.Lock()
+_AUDIT_CACHE_KEY: Optional[Tuple[int, int]] = None
+_AUDIT_CACHE_DATA: Optional[Dict[str, Any]] = None
+
+
+def clear_audit_cache() -> None:
+    """Clear the cached dataset audit result."""
+    global _AUDIT_CACHE_KEY, _AUDIT_CACHE_DATA
+    with _AUDIT_CACHE_LOCK:
+        _AUDIT_CACHE_KEY = None
+        _AUDIT_CACHE_DATA = None
 
 
 def haversine_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -36,7 +49,8 @@ def normalize_agency(source_type: str) -> str:
 
 
 def audit_facilities_dataset() -> Dict[str, Any]:
-    """Execute complete mathematical and provenance audit of the facilities dataset."""
+    """Execute complete mathematical and provenance audit of the facilities dataset (cached by file signature)."""
+    global _AUDIT_CACHE_KEY, _AUDIT_CACHE_DATA
     if not FACILITIES_CSV.exists():
         return {
             "status": "MISSING_DATASET",
@@ -44,6 +58,12 @@ def audit_facilities_dataset() -> Dict[str, Any]:
             "sha256": None,
             "total_records": 0,
         }
+
+    stat = FACILITIES_CSV.stat()
+    cache_key = (stat.st_mtime_ns, stat.st_size)
+    with _AUDIT_CACHE_LOCK:
+        if _AUDIT_CACHE_KEY == cache_key and _AUDIT_CACHE_DATA is not None:
+            return _AUDIT_CACHE_DATA
 
     # Compute SHA-256 hash
     with open(FACILITIES_CSV, "rb") as f:
@@ -136,7 +156,7 @@ def audit_facilities_dataset() -> Dict[str, Any]:
                 if is_same_name and f1["agency"] == f2["agency"]:
                     same_name_duplicates.append(item)
 
-    return {
+    result = {
         "status": "VERIFIED_VALID",
         "file_path": str(FACILITIES_CSV),
         "sha256": sha256_hash,
@@ -155,3 +175,7 @@ def audit_facilities_dataset() -> Dict[str, Any]:
         "indexing_convention": "Incident vertex ID = 0, Facility vertices = 1 through N",
         "facilities": parsed_facilities,
     }
+    with _AUDIT_CACHE_LOCK:
+        _AUDIT_CACHE_KEY = cache_key
+        _AUDIT_CACHE_DATA = result
+    return result

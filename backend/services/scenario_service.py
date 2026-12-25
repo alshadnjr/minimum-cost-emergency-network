@@ -5,17 +5,21 @@ road measurement collection, Prim/Kruskal optimization, LCA validation,
 dispatch ranking, MST network-position analysis, algorithm tracing,
 and OSRM road-route geometry retrieval for network map visualization.
 """
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import logging
 import math
 import sqlite3
-import threading
 import time
 import uuid
+
+logger = logging.getLogger(__name__)
+_SCENARIO_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="scenario-worker")
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
 
-from backend.services.audit_service import audit_facilities_dataset, haversine_meters, normalize_agency
+from backend.services.audit_service import audit_facilities_dataset, normalize_agency
 from backend.services.graph_engine import (
     haversine_km,
     kruskal_mst,
@@ -23,17 +27,27 @@ from backend.services.graph_engine import (
     validate_mst_structural,
     LCABinaryLiftingOracle,
     compute_compromise_tradeoff_sweep,
-    round_half_up,
 )
 from backend.services.routing_service import (
-    check_osrm_health,
     get_pairwise_measurements,
     fetch_mst_edge_geometries,
-    DEFAULT_MAX_SNAPPING_METERS,
 )
 
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 DB_PATH = DATA_DIR / "scenarios.db"
+MAX_PENDING_SCENARIOS = 8
+
+
+def count_pending_scenarios() -> int:
+    """Return the number of currently pending or running scenario jobs."""
+    conn = get_scenario_db()
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM scenarios WHERE status IN ('PENDING', 'RUNNING')"
+        ).fetchone()
+        return int(row[0]) if row else 0
+    finally:
+        conn.close()
 
 # Fuel rates per kilometer (assumed project parameters)
 ASSUMED_FUEL_RATES = {
@@ -45,8 +59,10 @@ ASSUMED_FUEL_RATES = {
 
 def get_scenario_db() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn = sqlite3.connect(DB_PATH, timeout=5.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
     with conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS scenarios (
@@ -104,11 +120,8 @@ def compute_scenario_cache_key(
     """Generate deterministic provenance cache key based on all computation-relevant inputs."""
     norm_agency = normalize_agency(agency)
     if dataset_sha256 is None:
-        try:
-            from backend.services.data_service import data_service
-            dataset_sha256 = data_service.dataset_sha256 or "canonical_bbmp"
-        except Exception:
-            dataset_sha256 = "canonical_bbmp"
+        from backend.services.data_service import data_service
+        dataset_sha256 = data_service.dataset_sha256
     raw = (
         f"{incident_lat:.5f}_{incident_lon:.5f}_{norm_agency}_{radius_km:.2f}_"
         f"{optimization_mode}_{k_param}_{incident_category}_{algorithm.lower()}_{dataset_sha256}_"
@@ -441,9 +454,30 @@ def execute_scenario_pipeline(
         update_stage(6, "Validating Optimality & Cycle Property")
         active_edges = selected_mst_res["mst_edges"]
         struct_val = validate_mst_structural(vertex_ids, active_edges)
-        oracle = LCABinaryLiftingOracle(vertex_ids, active_edges, weight_key="weight")
-        eval_edges = time_edges if optimization_mode == "time" else dist_edges
+        if optimization_mode == "compromise":
+            tradeoff_ref = selected_mst_res["tradeoff_sweep"]
+            t_star = int(tradeoff_ref["t_star_ds"])
+            d_star = int(tradeoff_ref["d_star_dm"])
+            eval_edges = []
+            for e in time_edges:
+                e_copy = dict(e)
+                s_t = int(e.get("s_t_ds", e["duration_ds"]))
+                s_d = int(e.get("s_d_dm", e["distance_dm"]))
+                e_copy["compromise_weight"] = (
+                    k_param * s_t * d_star
+                    + (10 - k_param) * s_d * t_star
+                )
+                eval_edges.append(e_copy)
+            eval_weight_key = "compromise_weight"
+        elif optimization_mode == "time":
+            eval_edges = time_edges
+            eval_weight_key = "weight"
+        else:
+            eval_edges = dist_edges
+            eval_weight_key = "weight"
+        oracle = LCABinaryLiftingOracle(vertex_ids, active_edges, weight_key=eval_weight_key)
         optimality_cert = oracle.verify_cycle_property(eval_edges, active_edges)
+        optimality_cert["weight_key"] = eval_weight_key
 
         # Stage 7: Direct Dispatch Ranking (Independent of MST)
         update_stage(7, f"Ranking Dispatch Candidates ({len(eligible_candidates)} facilities)")
@@ -579,6 +613,20 @@ def execute_scenario_pipeline(
                 "from_cache": False,
             },
             "dispatch_ranking": dispatch_rows,
+            "candidate_edges": [
+                {
+                    "u": e["u"],
+                    "v": e["v"],
+                    "s_t_ds": e.get("s_t_ds", e.get("duration_ds")),
+                    "s_d_dm": e.get("s_d_dm", e.get("distance_dm")),
+                    "duration_ds": e.get("duration_ds", e.get("s_t_ds")),
+                    "distance_dm": e.get("distance_dm", e.get("s_d_dm")),
+                    "t_avg_min": e.get("t_avg_min"),
+                    "d_avg_km": e.get("d_avg_km"),
+                    "compromise_weight": e.get("compromise_weight"),
+                }
+                for e in (eval_edges if optimization_mode == "compromise" else symmetric_edges)
+            ],
             "network_mst": {
                 "algorithm": selected_mst_res["algorithm"],
                 "algorithm_selected": selected_algorithm,
@@ -620,13 +668,12 @@ def execute_scenario_pipeline(
                 (scenario_result["status"], json.dumps(scenario_result), cache_key, scenario_id)
             )
 
-    except Exception as e:
-        import traceback
-        err_str = f"{str(e)}\n{traceback.format_exc()}"
+    except Exception:
+        logger.exception("Scenario pipeline failed for scenario_id=%s", scenario_id)
         with conn:
             conn.execute(
                 "UPDATE scenarios SET status='FAILED', stage_name='Failed', error_message=? WHERE scenario_id=?",
-                (err_str, scenario_id)
+                ("Scenario execution failed. Check server logs for details.", scenario_id)
             )
     finally:
         conn.close()
@@ -660,12 +707,20 @@ def create_and_run_scenario(
     conn.close()
 
     if async_mode:
-        t = threading.Thread(
-            target=execute_scenario_pipeline,
-            args=(scenario_id, incident_lat, incident_lon, incident_label, agency, radius_km, optimization_mode, k_param, incident_category, bypass_cache, algorithm),
-            daemon=True
+        _SCENARIO_EXECUTOR.submit(
+            execute_scenario_pipeline,
+            scenario_id,
+            incident_lat,
+            incident_lon,
+            incident_label,
+            agency,
+            radius_km,
+            optimization_mode,
+            k_param,
+            incident_category,
+            bypass_cache,
+            algorithm,
         )
-        t.start()
     else:
         execute_scenario_pipeline(
             scenario_id, incident_lat, incident_lon, incident_label, agency, radius_km, optimization_mode, k_param, incident_category, bypass_cache, algorithm

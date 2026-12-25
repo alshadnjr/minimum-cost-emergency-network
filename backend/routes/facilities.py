@@ -1,8 +1,10 @@
 """Facilities API routes."""
+import logging
 from flask import Blueprint, jsonify, request
 
 from backend.services.data_service import data_service
 
+logger = logging.getLogger(__name__)
 facilities_bp = Blueprint("facilities", __name__, url_prefix="/api")
 
 
@@ -79,16 +81,18 @@ def get_facilities():
             },
         }), 400
 
-    except FileNotFoundError as fnf:
+    except FileNotFoundError:
+        logger.exception("Facilities dataset file not found")
         return jsonify({
             "success": False,
             "error": {
                 "code": "DATASET_NOT_FOUND",
-                "message": str(fnf),
+                "message": "Facilities dataset is unavailable on the server.",
             },
         }), 500
 
     except Exception:
+        logger.exception("Error retrieving emergency facilities")
         return jsonify({
             "success": False,
             "error": {

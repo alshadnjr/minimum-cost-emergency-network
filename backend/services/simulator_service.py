@@ -3,20 +3,15 @@ Algorithm Construction Simulator Service
 Provides execution traces and side-by-side comparison telemetry for Prim's and Kruskal's algorithms
 across both Global Facility Graph (1,255 facilities, K_1255) and Incident-Specific Graphs.
 """
-import os
 import json
 import sqlite3
 from pathlib import Path
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, Optional
 
-from backend.config import Config
 from backend.services.data_service import data_service
 from backend.services.graph_engine import (
     kruskal_mst,
-    prim_mst,
-    haversine_integer_mm,
-    validate_mst_structural,
-    LCABinaryLiftingOracle
+    prim_mst
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -82,8 +77,10 @@ class SimulatorService:
         if not SCENARIOS_DB_PATH.exists():
             raise ValueError("No simulation database found. Please run an Emergency Simulation first.")
 
-        conn = sqlite3.connect(SCENARIOS_DB_PATH)
+        conn = sqlite3.connect(SCENARIOS_DB_PATH, timeout=5.0)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=5000")
         try:
             if scenario_id:
                 row = conn.execute("SELECT * FROM scenarios WHERE scenario_id=?", (scenario_id,)).fetchone()
@@ -103,10 +100,10 @@ class SimulatorService:
         inc = scenario_res.get("incident", {})
         inc_coords = [inc.get("latitude", 12.9781), inc.get("longitude", 77.5696)]
 
-        # Extract graph vertices & candidates
+        # Extract graph vertices & full candidate edges (fall back to MST edges only for legacy rows)
         ranking = scenario_res.get("dispatch_ranking", [])
         net_mst = scenario_res.get("network_mst", {})
-        raw_edges = net_mst.get("edges", [])
+        raw_edges = scenario_res.get("candidate_edges") or net_mst.get("edges", [])
 
         # Build vertex list
         facs_by_id = {f["facility_id"]: f for f in data_service.load_facilities()}

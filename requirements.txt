@@ -1,3 +1,4 @@
+-r requirements-web.txt
 pandas>=2.0
 numpy>=1.26
 streamlit>=1.40

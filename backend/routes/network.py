@@ -1,9 +1,11 @@
 """Network and MST API routes."""
+import logging
 from flask import Blueprint, jsonify, request
 
 from backend.services.data_service import data_service
 from backend.services.simulator_service import simulator_service
 
+logger = logging.getLogger(__name__)
 network_bp = Blueprint("network", __name__, url_prefix="/api")
 
 
@@ -31,16 +33,18 @@ def get_full_mst():
             },
         }), 400
 
-    except FileNotFoundError as fnf:
+    except FileNotFoundError:
+        logger.exception("MST result file missing for algorithm=%s", algo)
         return jsonify({
             "success": False,
             "error": {
                 "code": "MST_RESULT_NOT_FOUND",
-                "message": str(fnf),
+                "message": "Precomputed MST result file is unavailable on the server.",
             },
         }), 500
 
     except Exception:
+        logger.exception("Error loading global MST for algorithm=%s", algo)
         return jsonify({
             "success": False,
             "error": {
@@ -80,21 +84,23 @@ def get_mst_execution_trace():
             },
         }), 400
 
-    except FileNotFoundError as fnf:
+    except FileNotFoundError:
+        logger.exception("Trace file missing for graph=%s algo=%s", graph_context, algo)
         return jsonify({
             "success": False,
             "error": {
                 "code": "TRACE_NOT_FOUND",
-                "message": str(fnf),
+                "message": "Requested algorithm trace was not found.",
             },
         }), 404
 
-    except Exception as e:
+    except Exception:
+        logger.exception("Error generating trace for graph=%s algo=%s", graph_context, algo)
         return jsonify({
             "success": False,
             "error": {
                 "code": "SIMULATOR_TRACE_ERROR",
-                "message": str(e),
+                "message": "An unexpected error occurred while generating the algorithm trace.",
             },
         }), 500
 
@@ -126,12 +132,13 @@ def get_mst_comparison():
             },
         }), 400
 
-    except Exception as e:
+    except Exception:
+        logger.exception("Error generating comparison trace for graph=%s", graph_context)
         return jsonify({
             "success": False,
             "error": {
                 "code": "COMPARISON_ERROR",
-                "message": str(e),
+                "message": "An unexpected error occurred while generating the comparison trace.",
             },
         }), 500
 

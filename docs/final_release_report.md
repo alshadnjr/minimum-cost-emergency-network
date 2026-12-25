@@ -90,11 +90,11 @@ The Minimum Spanning Tree is constructed using pairwise great-circle Haversine d
 
 ### Exact Pytest Execution Output
 ```
-PS C:\Users\DHAIRYA\Downloads\minimum_cost_emergency_network\minimum_cost_emergency_network> & "C:\Users\DHAIRYA\AppData\Local\Programs\Python\Python311\python.exe" -m pytest tests/ -v
+PS .> & "python" -m pytest tests/ -v
 ============================= test session starts =============================
-platform win32 -- Python 3.11.3, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\DHAIRYA\AppData\Local\Programs\Python\Python311\python.exe
+platform win32 -- Python 3.11.3, pytest-9.2.0, pluggy-1.7.0 -- python
 cachedir: .pytest_cache
-rootdir: C:\Users\DHAIRYA\Downloads\minimum_cost_emergency_network\minimum_cost_emergency_network
+rootdir: .
 plugins: anyio-4.16.0
 collecting ... collected 46 items
 
@@ -176,14 +176,14 @@ tests/test_transportation_cost.py::test_aggregate_expenditure_round_trip_handlin
 
 ## 5. Deliverables Updated and Released
 
-1. [`docs/transportation_cost_methodology.md`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/docs/transportation_cost_methodology.md)
-2. [`docs/final_test_audit.md`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/docs/final_test_audit.md)
-3. [`docs/final_release_report.md`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/docs/final_release_report.md)
-4. [`data/processed/vehicle_operating_costs.json`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/data/processed/vehicle_operating_costs.json)
-5. [`results/final_release_audit.json`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/results/final_release_audit.json)
-6. [`src/transportation_cost.py`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/src/transportation_cost.py)
-7. [`app.py`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/app.py)
-8. [`tests/test_transportation_cost.py`](file:///c:/Users/DHAIRYA/Downloads/minimum_cost_emergency_network/minimum_cost_emergency_network/tests/test_transportation_cost.py)
+1. [`docs/transportation_cost_methodology.md`](./docs/transportation_cost_methodology.md)
+2. [`docs/final_test_audit.md`](./docs/final_test_audit.md)
+3. [`docs/final_release_report.md`](./docs/final_release_report.md)
+4. [`data/processed/vehicle_operating_costs.json`](./data/processed/vehicle_operating_costs.json)
+5. [`results/final_release_audit.json`](./results/final_release_audit.json)
+6. [`src/transportation_cost.py`](./src/transportation_cost.py)
+7. [`app.py`](./app.py)
+8. [`tests/test_transportation_cost.py`](./tests/test_transportation_cost.py)
 
 ---
 
