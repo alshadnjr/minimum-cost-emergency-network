@@ -86,8 +86,8 @@ The application automatically checks for routing service availability:
 To execute the full automated verification test suite:
 
 ```bash
-# Run all 89 unit and integration tests
-pytest tests/ -v
+# Run all unit and integration tests
+pytest -q
 
 # Run specific scenario pipeline tests
 pytest tests/test_scenario_pipeline.py -v
@@ -98,19 +98,44 @@ pytest tests/test_phase1_6_audit.py -v
 
 ---
 
-## 6. Production Deployment (WSGI)
+## 6. Production Deployment (WSGI, Docker, Render)
 
-For production deployment on Linux servers, use Gunicorn:
+No live hosted demo exists yet. Deployment configuration is prepared for the Flask web app and API (`backend.flask_app:create_app()`), which serves both `frontend/` and `/api/*`.
+
+### WSGI (Linux)
 
 ```bash
-pip install gunicorn
-gunicorn -w 4 -b 0.0.0.0:5000 backend.flask_app:app
+pip install -r requirements-web.txt
+gunicorn -w 1 --threads 4 --timeout 120 -b 0.0.0.0:${PORT:-5000} "backend.flask_app:create_app()"
 ```
 
 On Windows servers, use Waitress:
 
 ```bash
 pip install waitress
-waitress-serve --port=5000 backend.flask_app:app
+waitress-serve --port=5000 --call backend.flask_app:create_app
 ```
+
+### Render (`render.yaml`)
+
+1. Sign in to Render and connect `alshadnjr/minimum-cost-emergency-network`.
+2. Choose **New -> Blueprint** and point it to `render.yaml`.
+3. Confirm the web service uses:
+   - Build command: `pip install --upgrade pip && pip install -r requirements-web.txt`
+   - Start command: `gunicorn -w 1 --threads 4 --timeout 120 -b 0.0.0.0:$PORT "backend.flask_app:create_app()"`
+   - Health check path: `/api/health`
+4. Optional: set `OSRM_BASE_URL` if running a private OSRM instance. Otherwise the app falls back to public OSRM when reachable and creates `data/cache/routes.db` and `data/scenarios.db` on first run.
+5. Optional: set `ADMIN_TOKEN` to enable `POST /api/scenarios/cache/clear`.
+6. After deploy, verify `GET /api/health` returns `200` and `/` loads the web app.
+
+### Docker (`Dockerfile`)
+
+The image installs only `requirements-web.txt` (Flask and Gunicorn, without Streamlit), runs as non-root `appuser` with writable `/app/data`, uses `exec gunicorn -w 1 --threads 4`, and includes a `HEALTHCHECK` against `/api/health`.
+
+```bash
+docker build -t emergency-network .
+docker run --rm -p 5000:5000 emergency-network
+```
+
+Open `http://127.0.0.1:5000` and verify `http://127.0.0.1:5000/api/health`. Ephemeral container filesystems reset `data/cache/routes.db` and `data/scenarios.db` on restart unless a persistent volume is mounted at `/app/data`.
 
