@@ -7,8 +7,8 @@ from src.simulation import (
     find_tree_path,
     simulate_emergency_incident,
 )
-from src.geocoding import geocode_bengaluru_location, KNOWN_LANDMARKS
-from src.mst_network import load_facilities, build_complete_edges, prim_mst
+from src.geocoding import geocode_bengaluru_location
+from src.mst_network import build_complete_edges, prim_mst
 
 
 @pytest.fixture

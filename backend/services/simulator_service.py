@@ -3,20 +3,15 @@ Algorithm Construction Simulator Service
 Provides execution traces and side-by-side comparison telemetry for Prim's and Kruskal's algorithms
 across both Global Facility Graph (1,255 facilities, K_1255) and Incident-Specific Graphs.
 """
-import os
 import json
 import sqlite3
 from pathlib import Path
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, Optional
 
-from backend.config import Config
 from backend.services.data_service import data_service
 from backend.services.graph_engine import (
     kruskal_mst,
-    prim_mst,
-    haversine_integer_mm,
-    validate_mst_structural,
-    LCABinaryLiftingOracle
+    prim_mst
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent

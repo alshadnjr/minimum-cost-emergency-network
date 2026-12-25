@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.mst_network import build_complete_edges, kruskal_mst, load_facilities, prim_mst
+from src.mst_network import build_complete_edges, kruskal_mst, prim_mst
 from src.validation import validate_mst
 
 DEFAULT_SUBSETS = [50, 100, 200, 400, 600, 800, 1000, 1255]

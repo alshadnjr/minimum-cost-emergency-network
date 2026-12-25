@@ -13,7 +13,6 @@ from collections import deque
 import numpy as np
 import pandas as pd
 
-from src.mst_network import haversine_km
 from src.transportation_cost import (
     get_road_route,
     calculate_journey_cost,

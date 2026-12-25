@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
 
-from backend.services.audit_service import audit_facilities_dataset, haversine_meters, normalize_agency
+from backend.services.audit_service import audit_facilities_dataset, normalize_agency
 from backend.services.graph_engine import (
     haversine_km,
     kruskal_mst,
@@ -23,13 +23,10 @@ from backend.services.graph_engine import (
     validate_mst_structural,
     LCABinaryLiftingOracle,
     compute_compromise_tradeoff_sweep,
-    round_half_up,
 )
 from backend.services.routing_service import (
-    check_osrm_health,
     get_pairwise_measurements,
     fetch_mst_edge_geometries,
-    DEFAULT_MAX_SNAPPING_METERS,
 )
 
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"

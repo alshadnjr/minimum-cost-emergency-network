@@ -8,13 +8,9 @@ import pytest
 
 from src.mst_network import (
     haversine_km,
-    kruskal_mst,
-    prim_mst,
-    build_complete_edges,
     load_facilities,
     EARTH_KM,
 )
-from src.validation import validate_mst
 
 
 # -----------------------------------------------------------------------------

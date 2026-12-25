@@ -5,7 +5,6 @@ import pandas as pd
 from pathlib import Path
 
 from src.local_mst_comparison import build_local_comparison_graph, run_local_mst_comparison
-from src.mst_network import haversine_km
 
 FACILITIES_CSV = Path(__file__).resolve().parent.parent / "data" / "processed" / "emergency_facilities.csv"
 

@@ -2,8 +2,6 @@
 import time
 import pytest
 from backend.flask_app import create_app
-from backend.config import Config
-from backend.services.data_service import DataService
 
 
 @pytest.fixture

@@ -7,7 +7,7 @@ and computes cryptographic dataset provenance.
 import hashlib
 import math
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Dict, Any
 
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 FACILITIES_CSV = DATA_DIR / "processed" / "emergency_facilities.csv"
