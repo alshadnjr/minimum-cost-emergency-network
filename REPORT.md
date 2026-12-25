@@ -37,6 +37,14 @@ PR: https://github.com/alshadnjr/minimum-cost-emergency-network/pull/1
    - Allowed `FLASK_BASE` override via environment variable (default `http://127.0.0.1:5000`).
    - Switched `p.chromium.launch(channel="msedge", headless=True)` to `p.chromium.launch(headless=True)`.
 
+### Round 3 (Hosted Demo Deployment Config — Not Deployed)
+1. Added [`Dockerfile`](Dockerfile) (Python 3.12-slim, `gunicorn -w 2 --timeout 120`, creates `data/cache`, binds to `${PORT:-5000}`).
+2. Added [`.dockerignore`](.dockerignore) (excludes `.git`, `.github`, `.venv`, caches, SQLite DBs, tests, scripts, `.env*`).
+3. Added [`render.yaml`](render.yaml) (Render free web service blueprint with `/api/health` health check and Python `3.12.8`).
+4. Added `gunicorn>=22.0` to `requirements.txt` for production WSGI serving.
+5. Added a **Hosted Demo Deployment (Config Prepared, Not Deployed)** section to `README.md` with Render and Docker steps.
+6. **Did not deploy** and **did not merge PR #1**, per instructions.
+
 ## Commands Run and Results
 
 | Command | Result |

@@ -9,6 +9,30 @@ Prim vs Kruskal Minimum Spanning Tree (MST) network modeling 1,255 Bengaluru eme
 
 TODO: Capture and commit real screenshots of the Streamlit dashboard and Flask web UI (the previously referenced `screenshots/final/` directory is not present in this repository).
 
+## Hosted Demo Deployment (Config Prepared, Not Deployed)
+
+Deployment configuration is prepared for the Flask web app and API (`backend.flask_app:create_app()`), which serves both `frontend/` and `/api/*`. No live deployment has been created yet.
+
+### Option A: Render (`render.yaml`)
+
+1. Sign in to Render and connect `alshadnjr/minimum-cost-emergency-network`.
+2. Choose **New -> Blueprint** and point it to `render.yaml` on the target branch.
+3. Confirm the web service uses:
+   - Build command: `pip install --upgrade pip && pip install -r requirements.txt`
+   - Start command: `gunicorn -w 2 --timeout 120 -b 0.0.0.0:$PORT "backend.flask_app:create_app()"`
+   - Health check path: `/api/health`
+4. Optional: set `OSRM_BASE_URL` if you run a private OSRM server; otherwise the app falls back to public OSRM when reachable and creates local SQLite files (`data/cache/routes.db`, `data/scenarios.db`) on first run.
+5. After deploy, verify `GET /api/health` returns `200` and `/` loads the dashboard.
+
+### Option B: Docker (`Dockerfile`)
+
+```bash
+docker build -t emergency-network .
+docker run --rm -p 5000:5000 emergency-network
+```
+
+Open `http://127.0.0.1:5000` and verify `http://127.0.0.1:5000/api/health`. Note that free/ephemeral container filesystems reset `data/cache/routes.db` and `data/scenarios.db` on restart unless a persistent volume is mounted at `/app/data`.
+
 ## Problem
 
 Planning a minimum-length communication backbone across 1,255 emergency facilities (1,097 hospitals, 138 police stations, and 20 fire stations) yields a complete graph of 786,885 candidate edges. This project implements Prim and Kruskal algorithms from scratch, independently validates both trees, benchmarks their runtimes, and exposes interactive tools to explore local incident subgraphs.

@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: minimum-cost-emergency-network
+    runtime: python
+    plan: free
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: gunicorn -w 2 --timeout 120 -b 0.0.0.0:$PORT "backend.flask_app:create_app()"
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: FLASK_ENV
+        value: production
