@@ -21,4 +21,5 @@ data/scenarios.db
 data/cache/
 data/cache/routes.db
 screenshots/*
+!screenshots/*.png
 !screenshots/final/
