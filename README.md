@@ -17,13 +17,15 @@ Deployment configuration is prepared for the Flask web app and API (`backend.fla
 1. Sign in to Render and connect `alshadnjr/minimum-cost-emergency-network`.
 2. Choose **New -> Blueprint** and point it to `render.yaml` on the target branch.
 3. Confirm the web service uses:
-   - Build command: `pip install --upgrade pip && pip install -r requirements.txt`
-   - Start command: `gunicorn -w 2 --timeout 120 -b 0.0.0.0:$PORT "backend.flask_app:create_app()"`
+   - Build command: `pip install --upgrade pip && pip install -r requirements-web.txt`
+   - Start command: `gunicorn -w 1 --threads 4 --timeout 120 -b 0.0.0.0:$PORT "backend.flask_app:create_app()"`
    - Health check path: `/api/health`
 4. Optional: set `OSRM_BASE_URL` if you run a private OSRM server; otherwise the app falls back to public OSRM when reachable and creates local SQLite files (`data/cache/routes.db`, `data/scenarios.db`) on first run.
 5. After deploy, verify `GET /api/health` returns `200` and `/` loads the dashboard.
 
 ### Option B: Docker (`Dockerfile`)
+
+The image installs only `requirements-web.txt` (Flask + gunicorn, no Streamlit), runs as non-root `appuser` with writable `/app/data`, uses `exec gunicorn -w 1 --threads 4`, and defines a `HEALTHCHECK` against `/api/health`.
 
 ```bash
 docker build -t emergency-network .

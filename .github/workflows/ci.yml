@@ -21,3 +21,27 @@ jobs:
         run: ruff check --select F401 src/ backend/ app.py tests/
       - name: Run pytest suite
         run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker image
+        run: docker build -t emergency-network:ci .
+      - name: Verify non-root container and /api/health
+        run: |
+          docker run -d --name emergency-network-ci -p 5000:5000 emergency-network:ci
+          trap 'docker rm -f emergency-network-ci >/dev/null 2>&1 || true' EXIT
+          uid=$(docker exec emergency-network-ci id -u)
+          echo "Container UID: $uid"
+          test "$uid" -ne 0
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:5000/api/health; then
+              echo ""
+              echo "Health check passed."
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs emergency-network-ci
+          exit 1

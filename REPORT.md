@@ -7,13 +7,13 @@ PR: https://github.com/alshadnjr/minimum-cost-emergency-network/pull/1
 ## Changes
 
 ### Dependencies, MST, Lint & CI
-- Added `flask>=3.0` and `gunicorn>=22.0` to `requirements.txt` (`flask-cors` is not imported anywhere in the repo).
+- Split requirements: added `requirements-web.txt` (`flask>=3.0`, `gunicorn>=22.0`) for the Flask image and kept full app dependencies (Streamlit, pandas, numpy, folium, streamlit-folium, plotly) in `requirements.txt` via `-r requirements-web.txt`. (`flask-cors` is not imported anywhere in the repo.)
 - Added `ruff>=0.6` to `requirements-dev.txt`.
 - Added optional `track_decisions=False` to `prim_mst` and `kruskal_mst` in `src/mst_network.py` while keeping the default 2-tuple return signature `(out, total_weight_km)`.
 - Added `pytest.ini` (`testpaths = tests`, `pythonpath = .`).
 - Fixed 33 unused imports (`F401`) across `src/`, `backend/`, `app.py`, and `tests/`.
-- Added `.github/workflows/ci.yml` running `ruff check --select F401 src/ backend/ app.py tests/` and `pytest -q`.
-- Added `Dockerfile`, `.dockerignore`, and `render.yaml` for hosted demo deployment (config only; not deployed).
+- Added `.github/workflows/ci.yml` running `ruff check --select F401 src/ backend/ app.py tests/`, `pytest -q`, and a Docker build + non-root UID + `/api/health` smoke test job.
+- Hardened `Dockerfile`, `.dockerignore`, and `render.yaml` (non-root `appuser` with writable `/app/data`, `exec gunicorn -w 1 --threads 4`, `HEALTHCHECK`, minimal runtime COPY and `.dockerignore` exclusions). Config only; not deployed.
 
 ### Offline Tests & Playwright
 - Added `mock_osrm` fixture in `tests/conftest.py` (used by `tests/test_scenario_pipeline.py` and `tests/test_simulator.py`) returning deterministic Haversine x 1.25 responses and redirecting `CACHE_DB_PATH` to `tmp_path / "routes.db"`. Parsed OSRM coordinates from the raw URL so `urlparse` does not split on `;`.
