@@ -138,3 +138,25 @@ def test_algorithm_selection_modes():
     assert res_prim["network_mst"]["total_integer_weight"] == res_kruskal["network_mst"]["total_integer_weight"]
 
 
+@pytest.mark.parametrize("mode", ["time", "distance", "compromise"])
+def test_path_figures_are_one_way_in_every_mode(mode):
+    """With equal times both ways, a direct link is exactly as long as the direct trip."""
+    scenario_id = ss.create_and_run_scenario(
+        incident_lat=12.9781, incident_lon=77.5696, incident_label="Majestic", agency="fire",
+        radius_km=6.0, optimization_mode=mode, async_mode=False, bypass_cache=True,
+    )
+    result = ss.get_scenario_result(scenario_id)
+    direct = {r["facility_id"]: r for r in result["dispatch_ranking"]}
+    links = {frozenset((e["u"], e["v"])): e for e in result["network_mst"]["edges"]}
+    telemetry = result["network_position"]["node_telemetry"]
+
+    assert any(t["hops"] == 1 for t in telemetry) and any(t["hops"] > 1 for t in telemetry)
+    for item in telemetry:
+        path = [links[frozenset(pair)] for pair in zip(item["tree_path"], item["tree_path"][1:])]
+        assert item["tree_path_distance_km"] == pytest.approx(sum(e["d_avg_km"] for e in path), abs=0.01)
+        assert item["tree_path_time_min"] == pytest.approx(sum(e["t_avg_min"] for e in path), abs=0.02)
+        assert item["stretch_ratio"] >= 0.999
+        if item["hops"] == 1:
+            assert item["stretch_ratio"] == pytest.approx(1.0, abs=0.001)
+            assert item["tree_path_distance_km"] == pytest.approx(
+                direct[item["facility_id"]]["road_distance_km"], abs=0.002)

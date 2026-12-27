@@ -114,7 +114,7 @@ def compute_scenario_cache_key(
     incident_category: str = "Medical Emergency",
     dataset_sha256: Optional[str] = None,
     routing_profile: str = "car",
-    model_version: str = "v2.2",
+    model_version: str = "v2.3",  # raise when results change, so old saved ones are not reused
     algorithm: str = "auto",
 ) -> str:
     """Generate deterministic provenance cache key based on all computation-relevant inputs."""
@@ -172,7 +172,10 @@ def extract_tree_paths_and_stretch(
 ) -> Dict[str, Any]:
     """
     Extract unique path from incident to every facility in the tree/forest.
-    Computes cumulative path weight, hops, parent, and stretch ratio.
+    Computes path weight, one-way path time and distance, hops, parent, and stretch ratio.
+
+    Links store both directions added together, so path time and distance are halved.
+    The stretch ratio compares path time with direct travel time in every optimization mode.
     """
     adj = {v: [] for v in vertices}
     for e in tree_edges:
@@ -187,6 +190,8 @@ def extract_tree_paths_and_stretch(
     path_map = {incident_id: [incident_id]}
     hops_map = {incident_id: 0}
     weight_map = {incident_id: 0}
+    time_map = {incident_id: 0}
+    dist_map = {incident_id: 0}
 
     while queue:
         curr = queue.popleft()
@@ -198,8 +203,9 @@ def extract_tree_paths_and_stretch(
                 parent_map[nbr] = curr
                 path_map[nbr] = path_map[curr] + [nbr]
                 hops_map[nbr] = hops_map[curr] + 1
-                edge_w = edge_data.get("s_t_ds", edge_data.get("s_d_dm", edge_data.get("weight", 0)))
-                weight_map[nbr] = curr_dist + edge_w
+                weight_map[nbr] = curr_dist + edge_data.get("weight", 0)
+                time_map[nbr] = time_map[curr] + edge_data["duration_ds"]
+                dist_map[nbr] = dist_map[curr] + edge_data["distance_dm"]
                 queue.append(nbr)
 
     telemetry = []
@@ -219,8 +225,8 @@ def extract_tree_paths_and_stretch(
         direct_dist_dm = direct_fwd.get("distance_dm") if direct_fwd else None
 
         stretch = None
-        if in_tree and direct_time_ds and direct_time_ds > 0 and cum_w is not None:
-            stretch = round(cum_w / direct_time_ds, 3)
+        if in_tree and direct_time_ds and direct_time_ds > 0:
+            stretch = round(time_map[v] / 2 / direct_time_ds, 3)
 
         telemetry.append({
             "facility_id": v,
@@ -229,6 +235,8 @@ def extract_tree_paths_and_stretch(
             "parent_id": parent,
             "tree_path": path,
             "cumulative_tree_weight": cum_w,
+            "tree_path_time_min": round(time_map[v] / 1200.0, 2) if in_tree else None,
+            "tree_path_distance_km": round(dist_map[v] / 20000.0, 3) if in_tree else None,
             "direct_travel_time_ds": direct_time_ds,
             "direct_road_distance_dm": direct_dist_dm,
             "stretch_ratio": stretch,

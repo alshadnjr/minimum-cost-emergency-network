@@ -15,7 +15,7 @@ RUN pip install --no-cache-dir --upgrade pip && \
 
 COPY backend ./backend
 COPY frontend ./frontend
-COPY src/__init__.py src/geocoding.py ./src/
+COPY src/__init__.py src/geocoding.py src/mst_core.py ./src/
 COPY data/processed ./data/processed
 COPY results ./results
 

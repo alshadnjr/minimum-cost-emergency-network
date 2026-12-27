@@ -1,28 +1,25 @@
 """
-Comprehensive Graph Theory & Minimum Spanning Tree Engine
-Implements deterministic Prim's and Kruskal's algorithms, integer weight representations,
-Disjoint Set Union (DSU) with union-by-rank and path compression, LCA binary-lifting
-cycle-property validation, and compromise multi-objective optimization.
+Graph engine for the API: whole-number weights, step traces for the simulator,
+spanning-forest results, optimality checks, and the time/distance compromise sweep.
+
+The algorithms themselves live in `src/mst_core.py`.
 """
-import heapq
 import math
-from typing import Dict, Any, List, Tuple, Optional, Set
+from typing import Any, Dict, List, Optional, Tuple
+
+from src.mst_core import (
+    DisjointSetUnion,
+    PrimState,
+    haversine_km,
+    iter_edges,
+    kruskal_steps,
+    prim_steps,
+)
 
 
 def round_half_up(val: float) -> int:
     """Deterministic round half up to nearest integer."""
     return int(math.floor(val + 0.5))
-
-
-def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Spherical Haversine distance in kilometers (R = 6,371.0088 km)."""
-    phi1, phi2 = math.radians(lat1), math.radians(lat2)
-    dphi = phi2 - phi1
-    dlam = math.radians(lon2 - lon1)
-    a = math.sin(dphi / 2.0) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlam / 2.0) ** 2
-    # Clamp a into [0, 1] to guard against floating-point inaccuracies
-    a_clamped = min(1.0, max(0.0, a))
-    return 2.0 * 6371.0088 * math.asin(math.sqrt(a_clamped))
 
 
 def haversine_integer_mm(lat1: float, lon1: float, lat2: float, lon2: float) -> int:
@@ -43,51 +40,78 @@ def make_edge_key(weight: int, u: Any, v: Any) -> Tuple[int, Any, Any]:
     return (int(weight), str(c_u), str(c_v))
 
 
-class DisjointSetUnion:
-    """Disjoint Set Union with Union by Rank and Path Compression."""
-    def __init__(self, elements: List[Any]):
-        self.parent = {x: x for x in elements}
-        self.rank = {x: 0 for x in elements}
-        self.num_components = len(elements)
-        self.find_ops = 0
-        self.union_ops = 0
+class _Trace:
+    """Records algorithm steps in the simulator's event format. Does nothing when disabled."""
 
-    def find(self, x: Any) -> Any:
-        self.find_ops += 1
-        path = []
-        curr = x
-        while self.parent[curr] != curr:
-            path.append(curr)
-            curr = self.parent[curr]
-        # Path compression
-        for node in path:
-            self.parent[node] = curr
-        return curr
+    def __init__(self, algorithm: str, enabled: bool, expected_edges: int, max_rejections: Optional[int]):
+        self.algorithm = algorithm
+        self.events: Optional[List[Dict[str, Any]]] = [] if enabled else None
+        self.expected_edges = expected_edges
+        self.max_rejections = max_rejections
+        self.rejections = 0
 
-    def union(self, x: Any, y: Any) -> bool:
-        self.union_ops += 1
-        root_x = self.find(x)
-        root_y = self.find(y)
-        if root_x == root_y:
-            return False
+    def add(self, event_type: str, action: str, u: Any, v: Any, total: int, accepted_count: int, **extra: Any) -> None:
+        if self.events is None:
+            return
+        if event_type == "EDGE_REJECTED":
+            self.rejections += 1
+            if self.max_rejections is not None and self.rejections > self.max_rejections:
+                return
+        self.events.append({
+            "sequence_number": len(self.events) + 1,
+            "algorithm": self.algorithm,
+            "event_type": event_type,
+            "action": action,
+            "u": u,
+            "v": v,
+            "source_vertex_id": u,
+            "target_vertex_id": v,
+            "edge_id": None,
+            "edge_weight": 0,
+            "accepted": event_type != "EDGE_REJECTED",
+            "running_total": total,
+            "current_tree_weight": total,
+            "accepted_edge_count": accepted_count,
+            "total_required_edges": self.expected_edges,
+            "remaining_edge_count": max(0, self.expected_edges - accepted_count),
+            **extra,
+        })
 
-        if self.rank[root_x] < self.rank[root_y]:
-            root_x, root_y = root_y, root_x
-        self.parent[root_y] = root_x
-        if self.rank[root_x] == self.rank[root_y]:
-            self.rank[root_x] += 1
-        self.num_components -= 1
-        return True
 
-    def connected(self, x: Any, y: Any) -> bool:
-        return self.find(x) == self.find(y)
+def _edge_fields(edge: Any, u: Any, v: Any) -> Dict[str, Any]:
+    return {
+        "edge_id": f"{u}_{v}",
+        "weight": edge.weight,
+        "edge_weight": edge.weight,
+        "edge_key": (edge.weight, edge.low, edge.high),
+    }
 
-    def get_components(self) -> Dict[Any, List[Any]]:
-        groups = {}
-        for x in self.parent:
-            root = self.find(x)
-            groups.setdefault(root, []).append(x)
-        return groups
+
+def _result(
+    algorithm: str, tree: List[Dict[str, Any]], total: int, vertices: List[Any],
+    components: Dict[Any, List[Any]], trace: _Trace, **extra: Any
+) -> Dict[str, Any]:
+    return {
+        "algorithm": algorithm,
+        "mst_edges": tree,
+        "edges": tree,
+        "edge_count": len(tree),
+        "expected_edge_count": max(0, len(vertices) - len(components)),
+        "total_integer_weight": total,
+        "is_connected": len(components) <= 1,
+        "num_components": len(components),
+        "components": components,
+        "trace": trace.events,
+        **extra,
+    }
+
+
+def _tree_name(components: Dict[Any, List[Any]]) -> str:
+    return "Minimum Spanning Tree (MST)" if len(components) <= 1 else "Minimum Spanning Forest (MSF)"
+
+
+def _load_edges(edges: List[Dict[str, Any]], weight_key: str) -> list:
+    return list(iter_edges((int(e[weight_key]), e["u"], e["v"], e) for e in edges))
 
 
 def kruskal_mst(
@@ -98,191 +122,64 @@ def kruskal_mst(
     max_rejections: Optional[int] = None
 ) -> Dict[str, Any]:
     """
-    Kruskal's Algorithm using manual edge sorting and DSU.
-    Accepts vertices and edges with weight attribute.
-    Returns MST (or Minimum Spanning Forest if disconnected) and telemetry.
-    When track_trace=True, generates a structured event trace matching the Simulator Event Contract.
+    Kruskal's algorithm. Returns a minimum spanning tree, or a forest if the graph is disconnected.
+    With track_trace=True, also returns the step events used by the simulator.
     """
     dsu = DisjointSetUnion(vertices)
-    expected_edges = max(0, len(vertices) - 1)
-    
-    # Construct normalized edge list with strict ordering keys
-    normalized_edges = []
-    for e in edges:
-        u, v = e["u"], e["v"]
-        w = int(e[weight_key])
-        key = make_edge_key(w, u, v)
-        normalized_edges.append({
-            "key": key,
-            "weight": w,
-            "u": u,
-            "v": v,
-            "data": e
-        })
+    trace = _Trace("kruskal", track_trace, max(0, len(vertices) - 1), max_rejections)
+    tree: List[Dict[str, Any]] = []
+    total = 0
 
-    # Sort strictly by (weight, min(u, v), max(u, v))
-    normalized_edges.sort(key=lambda item: item["key"])
-
-    mst_edges = []
-    total_weight = 0
-    trace = [] if track_trace else None
-    seq = 0
-    rejections_count = 0
-
-    if track_trace:
-        seq += 1
-        trace.append({
-            "sequence_number": seq,
-            "algorithm": "kruskal",
-            "event_type": "START",
-            "action": "START",
-            "u": None,
-            "v": None,
-            "source_vertex_id": None,
-            "target_vertex_id": None,
-            "edge_id": None,
-            "edge_weight": 0,
-            "accepted": True,
+    def telemetry() -> Dict[str, Any]:
+        return {
             "component_count": dsu.num_components,
             "dsu_find_ops": dsu.find_ops,
             "dsu_union_ops": dsu.union_ops,
-            "running_total": 0,
-            "current_tree_weight": 0,
-            "accepted_edge_count": 0,
-            "total_required_edges": expected_edges,
-            "remaining_edge_count": expected_edges,
-            "reason": f"Kruskal's algorithm initialized. {len(normalized_edges)} candidate links sorted; {dsu.num_components} initial disjoint singleton components."
-        })
+        }
 
-    for rank_idx, edge_item in enumerate(normalized_edges, start=1):
-        u, v, w = edge_item["u"], edge_item["v"], edge_item["weight"]
-        root_u = dsu.find(u)
-        root_v = dsu.find(v)
-        edge_data = edge_item["data"]
-        
-        if root_u != root_v:
-            dsu.union(u, v)
-            mst_edges.append(edge_data)
-            total_weight += w
-            if track_trace:
-                seq += 1
-                trace.append({
-                    "sequence_number": seq,
-                    "algorithm": "kruskal",
-                    "event_type": "EDGE_ACCEPTED",
-                    "action": "ACCEPT",
-                    "step": len(mst_edges),
-                    "rank": rank_idx,
-                    "u": u,
-                    "v": v,
-                    "source_vertex_id": u,
-                    "target_vertex_id": v,
-                    "edge_id": f"{u}_{v}",
-                    "weight": w,
-                    "edge_weight": w,
-                    "edge_key": edge_item["key"],
-                    "accepted": True,
-                    "comp_u": str(root_u),
-                    "comp_v": str(root_v),
-                    "component_u": str(root_u),
-                    "component_v": str(root_v),
-                    "running_total": total_weight,
-                    "current_tree_weight": total_weight,
-                    "component_count": dsu.num_components,
-                    "dsu_components_remaining": dsu.num_components,
-                    "accepted_edge_count": len(mst_edges),
-                    "total_required_edges": expected_edges,
-                    "remaining_edge_count": max(0, expected_edges - len(mst_edges)),
-                    "dsu_find_ops": dsu.find_ops,
-                    "dsu_union_ops": dsu.union_ops,
-                    "reason": f"Rank #{rank_idx}: Minimum available link connecting disjoint components ({root_u} ≠ {root_v}). DSU successfully merged components."
-                })
-            # Early termination when spanning tree is complete
-            if len(mst_edges) == expected_edges and expected_edges > 0:
-                break
+    trace.add(
+        "START", "START", None, None, 0, 0, **telemetry(),
+        reason=f"Kruskal's algorithm initialized. {len(edges)} candidate links sorted; "
+               f"{dsu.num_components} initial disjoint singleton components.")
+
+    for step in kruskal_steps(sorted(_load_edges(edges, weight_key)), dsu):
+        edge, root_u, root_v = step.edge, step.root_u, step.root_v
+        if step.accepted:
+            tree.append(edge.data)
+            total += edge.weight
+        if not track_trace:
+            continue
+        shared = {
+            **_edge_fields(edge, edge.u, edge.v),
+            **telemetry(),
+            "rank": step.rank,
+            "comp_u": str(root_u),
+            "comp_v": str(root_v),
+            "component_u": str(root_u),
+            "component_v": str(root_v),
+            "dsu_components_remaining": dsu.num_components,
+        }
+        if step.accepted:
+            trace.add(
+                "EDGE_ACCEPTED", "ACCEPT", edge.u, edge.v, total, len(tree), **shared, step=len(tree),
+                reason=f"Rank #{step.rank}: Minimum available link connecting disjoint components "
+                       f"({root_u} ≠ {root_v}). DSU successfully merged components.")
         else:
-            rejections_count += 1
-            if track_trace:
-                record_reject = True
-                if max_rejections is not None and rejections_count > max_rejections:
-                    record_reject = False
-                if record_reject:
-                    seq += 1
-                    trace.append({
-                        "sequence_number": seq,
-                        "algorithm": "kruskal",
-                        "event_type": "EDGE_REJECTED",
-                        "action": "REJECT",
-                        "rank": rank_idx,
-                        "u": u,
-                        "v": v,
-                        "source_vertex_id": u,
-                        "target_vertex_id": v,
-                        "edge_id": f"{u}_{v}",
-                        "weight": w,
-                        "edge_weight": w,
-                        "edge_key": edge_item["key"],
-                        "accepted": False,
-                        "comp": str(root_u),
-                        "comp_u": str(root_u),
-                        "comp_v": str(root_v),
-                        "component_u": str(root_u),
-                        "component_v": str(root_v),
-                        "running_total": total_weight,
-                        "current_tree_weight": total_weight,
-                        "component_count": dsu.num_components,
-                        "dsu_components_remaining": dsu.num_components,
-                        "accepted_edge_count": len(mst_edges),
-                        "total_required_edges": expected_edges,
-                        "remaining_edge_count": max(0, expected_edges - len(mst_edges)),
-                        "dsu_find_ops": dsu.find_ops,
-                        "dsu_union_ops": dsu.union_ops,
-                        "reason": f"Rank #{rank_idx}: Cycle chord detected. Both endpoints already connected in component {root_u}. Edge rejected."
-                    })
+            trace.add(
+                "EDGE_REJECTED", "REJECT", edge.u, edge.v, total, len(tree), **shared, comp=str(root_u),
+                reason=f"Rank #{step.rank}: Cycle chord detected. Both endpoints already connected "
+                       f"in component {root_u}. Edge rejected.")
 
     components = dsu.get_components()
-    is_connected = len(components) <= 1
-    actual_expected_edges = max(0, len(vertices) - len(components))
-
-    if track_trace:
-        seq += 1
-        trace.append({
-            "sequence_number": seq,
-            "algorithm": "kruskal",
-            "event_type": "COMPLETED",
-            "action": "COMPLETED",
-            "u": None,
-            "v": None,
-            "source_vertex_id": None,
-            "target_vertex_id": None,
-            "edge_id": None,
-            "edge_weight": 0,
-            "accepted": True,
-            "component_count": len(components),
-            "dsu_components_remaining": len(components),
-            "running_total": total_weight,
-            "current_tree_weight": total_weight,
-            "accepted_edge_count": len(mst_edges),
-            "total_required_edges": actual_expected_edges,
-            "remaining_edge_count": 0,
-            "dsu_find_ops": dsu.find_ops,
-            "dsu_union_ops": dsu.union_ops,
-            "reason": f"Kruskal's algorithm completed. Generated {'Minimum Spanning Tree (MST)' if is_connected else 'Minimum Spanning Forest (MSF)'} with {len(mst_edges)} edges across {len(components)} component(s)."
-        })
-
-    return {
-        "algorithm": "kruskal",
-        "mst_edges": mst_edges,
-        "edges": mst_edges,
-        "edge_count": len(mst_edges),
-        "expected_edge_count": actual_expected_edges,
-        "total_integer_weight": total_weight,
-        "is_connected": is_connected,
-        "num_components": len(components),
-        "components": components,
-        "dsu_ops": {"find": dsu.find_ops, "union": dsu.union_ops},
-        "trace": trace
-    }
+    trace.expected_edges = len(tree)
+    trace.add(
+        "COMPLETED", "COMPLETED", None, None, total, len(tree), **telemetry(),
+        dsu_components_remaining=len(components),
+        reason=f"Kruskal's algorithm completed. Generated {_tree_name(components)} with {len(tree)} edges "
+               f"across {len(components)} component(s).")
+    return _result(
+        "kruskal", tree, total, vertices, components, trace,
+        dsu_ops={"find": dsu.find_ops, "union": dsu.union_ops})
 
 
 def prim_mst(
@@ -294,213 +191,60 @@ def prim_mst(
     max_rejections: Optional[int] = None
 ) -> Dict[str, Any]:
     """
-    Prim's Algorithm using Python heapq with lazy deletion and deterministic tie-breaking.
-    If graph is disconnected, runs within the start vertex component (or across all components).
-    When track_trace=True, generates a structured event trace matching the Simulator Event Contract.
+    Prim's algorithm, grown from start_vertex (or the first vertex by name if not given).
+    If the graph is disconnected, the result is a forest covering every component.
+    With track_trace=True, also returns the step events used by the simulator.
     """
-    if not vertices:
+    if start_vertex not in vertices:
+        start_vertex = min(vertices, key=str, default=None)
+    state = PrimState()
+    trace = _Trace("prim", track_trace, max(0, len(vertices) - 1), max_rejections)
+    tree: List[Dict[str, Any]] = []
+    total = 0
+
+    def telemetry(visited: int, heap_size: int) -> Dict[str, Any]:
         return {
-            "algorithm": "prim",
-            "mst_edges": [],
-            "edge_count": 0,
-            "total_integer_weight": 0,
-            "is_connected": True,
-            "num_components": 0,
-            "components": {},
-            "trace": [] if track_trace else None
+            "visited_vertex_count": visited,
+            "cut_visited_count": visited,
+            "heap_size": heap_size,
+            "heap_ops": state.heap_ops,
         }
 
-    expected_edges = max(0, len(vertices) - 1)
-    # Deterministic start vertex selection
-    sorted_vertices = sorted(vertices, key=lambda x: str(x))
-    start_v = start_vertex if start_vertex in vertices else sorted_vertices[0]
+    if vertices:
+        trace.add(
+            "START", "START", start_vertex, start_vertex, 0, 0, **telemetry(1, 0),
+            reason=f"Prim's algorithm initialized with deterministic root vertex '{start_vertex}'.")
 
-    # Build adjacency list
-    adj = {v: [] for v in vertices}
-    for e in edges:
-        u, v = e["u"], e["v"]
-        w = int(e[weight_key])
-        adj[u].append((w, u, v, e))
-        adj[v].append((w, v, u, e))
-
-    visited: Set[Any] = set()
-    mst_edges = []
-    total_weight = 0
-    trace = [] if track_trace else None
-    heap_ops = 0
-    seq = 0
-    rejections_count = 0
-
-    if track_trace:
-        seq += 1
-        trace.append({
-            "sequence_number": seq,
-            "algorithm": "prim",
-            "event_type": "START",
-            "action": "START",
-            "u": start_v,
-            "v": start_v,
-            "source_vertex_id": start_v,
-            "target_vertex_id": start_v,
-            "edge_id": None,
-            "edge_weight": 0,
-            "accepted": True,
-            "visited_vertex_count": 1,
-            "cut_visited_count": 1,
-            "heap_size": 0,
-            "heap_ops": 0,
-            "running_total": 0,
-            "current_tree_weight": 0,
-            "accepted_edge_count": 0,
-            "total_required_edges": expected_edges,
-            "remaining_edge_count": expected_edges,
-            "reason": f"Prim's algorithm initialized with deterministic root vertex '{start_v}'."
-        })
-
-    # Handle multiple connected components deterministically
-    components = {}
-    component_idx = 0
-
-    for current_start in sorted_vertices:
-        if current_start in visited:
+    # A trace also shows the leftover queue entries being discarded after the tree is complete
+    steps = prim_steps(
+        vertices, _load_edges(edges, weight_key), state, start_vertex, stop_when_complete=not track_trace)
+    for step in steps:
+        edge, s, t = step.edge, step.source, step.target
+        if step.accepted:
+            tree.append(edge.data)
+            total += edge.weight
+        if not track_trace:
             continue
+        shared = {**_edge_fields(edge, s, t), **telemetry(len(state.visited), step.heap_size)}
+        if step.accepted:
+            trace.add(
+                "EDGE_ACCEPTED", "ACCEPT", s, t, total, len(tree), **shared, step=len(tree),
+                reason=f"Step #{len(tree)}: Minimal crossing edge ({edge.weight}) from tree cut to unvisited "
+                       f"vertex '{t}'. Edge accepted and '{t}' added to tree.")
+        else:
+            trace.add(
+                "EDGE_REJECTED", "SKIP", s, t, total, len(tree), **shared,
+                reason=f"Destination vertex '{t}' is already part of the visited tree cut. Candidate link "
+                       f"({s} ⟷ {t}) skipped as a stale priority-queue entry.")
 
-        component_idx += 1
-        comp_members = []
-        visited.add(current_start)
-        comp_members.append(current_start)
-
-        # Min-heap ordered strictly by (weight, min(u, v), max(u, v), u, v, edge_data)
-        min_heap = []
-
-        def push_edges(node):
-            nonlocal heap_ops
-            for w, s, t, edge_data in adj[node]:
-                if t not in visited:
-                    c_u, c_v = canonical_edge_endpoints(s, t)
-                    heapq.heappush(min_heap, (w, str(c_u), str(c_v), s, t, edge_data))
-                    heap_ops += 1
-
-        push_edges(current_start)
-
-        while min_heap:
-            w, cu_str, cv_str, s, t, edge_data = heapq.heappop(min_heap)
-            heap_ops += 1
-            if t in visited:
-                rejections_count += 1
-                if track_trace:
-                    record_reject = True
-                    if max_rejections is not None and rejections_count > max_rejections:
-                        record_reject = False
-                    if record_reject:
-                        seq += 1
-                        trace.append({
-                            "sequence_number": seq,
-                            "algorithm": "prim",
-                            "event_type": "EDGE_REJECTED",
-                            "action": "SKIP",
-                            "u": s,
-                            "v": t,
-                            "source_vertex_id": s,
-                            "target_vertex_id": t,
-                            "edge_id": f"{s}_{t}",
-                            "weight": w,
-                            "edge_weight": w,
-                            "edge_key": (w, cu_str, cv_str),
-                            "accepted": False,
-                            "cut_visited_count": len(visited),
-                            "visited_vertex_count": len(visited),
-                            "heap_size": len(min_heap),
-                            "heap_ops": heap_ops,
-                            "running_total": total_weight,
-                            "current_tree_weight": total_weight,
-                            "accepted_edge_count": len(mst_edges),
-                            "total_required_edges": expected_edges,
-                            "remaining_edge_count": max(0, expected_edges - len(mst_edges)),
-                            "reason": f"Destination vertex '{t}' is already part of the visited tree cut. Candidate link ({s} ⟷ {t}) skipped as a stale priority-queue entry."
-                        })
-                continue
-
-            visited.add(t)
-            comp_members.append(t)
-            mst_edges.append(edge_data)
-            total_weight += w
-
-            if track_trace:
-                seq += 1
-                trace.append({
-                    "sequence_number": seq,
-                    "algorithm": "prim",
-                    "event_type": "EDGE_ACCEPTED",
-                    "action": "ACCEPT",
-                    "step": len(mst_edges),
-                    "u": s,
-                    "v": t,
-                    "source_vertex_id": s,
-                    "target_vertex_id": t,
-                    "edge_id": f"{s}_{t}",
-                    "weight": w,
-                    "edge_weight": w,
-                    "edge_key": (w, cu_str, cv_str),
-                    "accepted": True,
-                    "cut_visited_count": len(visited),
-                    "visited_vertex_count": len(visited),
-                    "heap_size": len(min_heap),
-                    "heap_ops": heap_ops,
-                    "running_total": total_weight,
-                    "current_tree_weight": total_weight,
-                    "accepted_edge_count": len(mst_edges),
-                    "total_required_edges": expected_edges,
-                    "remaining_edge_count": max(0, expected_edges - len(mst_edges)),
-                    "reason": f"Step #{len(mst_edges)}: Minimal crossing edge ({w}) from tree cut to unvisited vertex '{t}'. Edge accepted and '{t}' added to tree."
-                })
-
-            push_edges(t)
-
-        components[f"component_{component_idx}"] = comp_members
-
-    is_connected = len(components) <= 1
-    actual_expected_edges = max(0, len(vertices) - len(components))
-
-    if track_trace:
-        seq += 1
-        trace.append({
-            "sequence_number": seq,
-            "algorithm": "prim",
-            "event_type": "COMPLETED",
-            "action": "COMPLETED",
-            "u": None,
-            "v": None,
-            "source_vertex_id": None,
-            "target_vertex_id": None,
-            "edge_id": None,
-            "edge_weight": 0,
-            "accepted": True,
-            "visited_vertex_count": len(visited),
-            "cut_visited_count": len(visited),
-            "heap_size": 0,
-            "heap_ops": heap_ops,
-            "running_total": total_weight,
-            "current_tree_weight": total_weight,
-            "accepted_edge_count": len(mst_edges),
-            "total_required_edges": actual_expected_edges,
-            "remaining_edge_count": 0,
-            "reason": f"Prim's algorithm completed. Generated {'Minimum Spanning Tree (MST)' if is_connected else 'Minimum Spanning Forest (MSF)'} spanning {len(visited)} facilities across {len(components)} component(s)."
-        })
-
-    return {
-        "algorithm": "prim",
-        "mst_edges": mst_edges,
-        "edges": mst_edges,
-        "edge_count": len(mst_edges),
-        "expected_edge_count": actual_expected_edges,
-        "total_integer_weight": total_weight,
-        "is_connected": is_connected,
-        "num_components": len(components),
-        "components": components,
-        "heap_ops": heap_ops,
-        "trace": trace
-    }
+    components = {f"component_{i}": members for i, members in enumerate(state.components, start=1)}
+    if vertices:
+        trace.expected_edges = len(tree)
+        trace.add(
+            "COMPLETED", "COMPLETED", None, None, total, len(tree), **telemetry(len(state.visited), 0),
+            reason=f"Prim's algorithm completed. Generated {_tree_name(components)} spanning "
+                   f"{len(state.visited)} facilities across {len(components)} component(s).")
+    return _result("prim", tree, total, vertices, components, trace, heap_ops=state.heap_ops)
 
 
 class LCABinaryLiftingOracle:
@@ -531,12 +275,18 @@ class LCABinaryLiftingOracle:
         self.max_key = [[(-1, "", "")] * self.max_log for _ in range(self.n)]
         self.depth = [-1] * self.n
 
-        # Preprocess each tree component (forest)
-        for i in range(self.n):
-            if self.depth[i] == -1:
-                self._dfs(i, -1, 0, (-1, "", ""))
+        # Preprocess each tree component (forest), parents before children. A loop rather than
+        # recursion, because a long chain of facilities would exceed Python's recursion limit.
+        for root in range(self.n):
+            if self.depth[root] != -1:
+                continue
+            stack = [(root, -1, 0, (-1, "", ""))]
+            while stack:
+                node, parent, depth, key_to_parent = stack.pop()
+                self._visit(node, parent, depth, key_to_parent)
+                stack.extend((child, node, depth + 1, key) for child, key in self.adj[node] if child != parent)
 
-    def _dfs(self, u: int, p: int, d: int, edge_key_to_p: Tuple[int, Any, Any]):
+    def _visit(self, u: int, p: int, d: int, edge_key_to_p: Tuple[int, Any, Any]):
         self.depth[u] = d
         self.up[u][0] = p
         self.max_key[u][0] = edge_key_to_p
@@ -549,10 +299,6 @@ class LCABinaryLiftingOracle:
             else:
                 self.up[u][j] = -1
                 self.max_key[u][j] = self.max_key[u][j - 1]
-
-        for v, k in self.adj[u]:
-            if v != p:
-                self._dfs(v, u, d + 1, k)
 
     def query_max_key_on_path(self, u_val: Any, v_val: Any) -> Tuple[bool, Tuple[int, Any, Any]]:
         """Return (path_exists, max_edge_key) on tree path between u and v."""

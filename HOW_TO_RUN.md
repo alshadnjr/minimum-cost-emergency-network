@@ -270,7 +270,8 @@ minimum_cost_emergency_network/
 │           └── results.js          # Results, telemetry & methodology guide
 │
 ├── src/                            # Core Algorithmic & Mathematical Library
-│   ├── mst_network.py              # Prim's & Kruskal's algorithms with decision tracing
+│   ├── mst_core.py                 # Prim's & Kruskal's algorithms, shared by everything
+│   ├── mst_network.py              # Table input and output for the algorithms
 │   ├── simulation.py               # Incident dispatch pipeline & candidate ranking
 │   ├── validation.py               # Tree invariants, cycle property, & cut property verifiers
 │   └── graph_utils.py              # Haversine distance & graph builder utilities
