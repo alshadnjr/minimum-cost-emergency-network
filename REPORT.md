@@ -53,8 +53,43 @@ All 6 reported blockers were verified as real with failing tests in `tests/test_
 
 ## Deferred ("Can Wait") Items
 
-- Consolidating duplicate MST implementations between `src/mst_network.py` and `backend/services/graph_engine.py`.
 - Full `ruff` lint cleanup (remaining `F841` unused local variables and style rules) and full `mypy` cleanup across `backend/services/*.py` (33 pre-existing warnings).
 - Legacy Playwright scripts (`scripts/e2e_browser_test.py`, `scripts/capture_browser_evidence.py`, `test_phase1*.py`, etc.) still specify `channel="msedge"`.
 - Adding Content-Security-Policy (CSP) once inline scripts/styles in `frontend/index.html` are reviewed or migrated.
 - Real screenshots of the Streamlit dashboard and Flask web UI.
+
+---
+
+# One MST engine
+
+Branch: `refactor/one-mst-engine`
+
+## Changes
+
+- Prim, Kruskal, union-find, and Haversine now exist once, in `src/mst_core.py`. `src/mst_network.py` and `backend/services/graph_engine.py` only convert inputs and outputs. Two more copies of Haversine were removed.
+- Three tests that could not fail were replaced: missing routes, invalid coordinates, and duplicate IDs.
+
+## Bugs fixed
+
+- Incident travel times and distances were shown at twice their real value in the simulator, the network link table, its total, and the map popups. Links store both directions added together, and these places did not halve them.
+- The stretch ratio had the same error, and in distance mode it divided a distance by a time.
+- Prim announced the requested start but began from the first vertex by name.
+- Two parallel links with equal weight could crash Prim in the API.
+- Invalid coordinates produced a distance of 0 km or 20,015 km instead of an error.
+- The optimality check crashed on long chains of facilities.
+- The simulator replaced missing or zero link weights with an invented value.
+- "Convergence verified" was always true; it now reflects the comparison.
+
+## Checked
+
+- 720 comparison cases (random graphs, traces on and off) gave the same output from the old and new engines, apart from the number of queue operations when no trace is requested.
+- Speed on the full network, median of 3 on the same Linux machine: Prim 4.6 to 4.4 s and Kruskal 1.3 to 1.0 s for tables; Prim 4.9 to 4.0 s and Kruskal 2.2 to 1.5 s for the API.
+- 179 tests pass. Seven deliberate faults were each caught by the tests.
+- A simulation was run in a real browser with mocked roads, and the page matched the server.
+
+## Unverified
+
+- Behaviour against a live OSRM server.
+- The recorded runtimes in the README are from the earlier engine and have not been measured again on the same Mac.
+- `results/trace_cache/*.json` was made from rounded coordinates by a script that is not in the repository. Its links are correct and its total differs by 3 cm.
+- The demo video was not re-recorded. It shows the Streamlit dashboard, which looks the same.

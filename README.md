@@ -20,11 +20,15 @@ From `results/validation_report.json` and `results/benchmark.json` (10 repeated 
 | Single recorded run (s) | 5.1676 | 1.5836 |
 | Independent validation | Passed | Passed |
 
-Absolute distance difference between Prim and Kruskal: `5.68e-14 km`.
+Absolute distance difference between Prim and Kruskal: `5.68e-14 km`. Both choose exactly the same 1,254 links.
+
+Runtimes were recorded on one Mac before the two engines were merged. Run `python benchmark.py` for your own machine.
 
 ## Features
 
-- Custom Prim and Kruskal MST implementations using spherical Haversine distance (`R = 6371.0088 km`).
+- Prim and Kruskal written from scratch in one shared engine (`src/mst_core.py`), used by the dashboard, the analysis scripts, and the API.
+- Strict tie-breaking, so both algorithms return the same tree even when distances are equal.
+- Spherical Haversine distance (`R = 6371.0088 km`).
 - Optional decision tracking to inspect accepted and rejected edges during local incident comparisons.
 - Independent validation checking edge count, connectivity, cycles, facility IDs, and edge weights.
 - Four-page Streamlit dashboard covering overview metrics, facility search and map, Prim vs Kruskal MST maps, and validation results.
@@ -72,7 +76,9 @@ python -m src.data_quality
 
 ```mermaid
 flowchart TD
-    Data["data/processed/emergency_facilities.csv"] --> Core["src/mst_network.py (Prim and Kruskal)"]
+    Engine["src/mst_core.py (Prim, Kruskal, distance)"] --> Core["src/mst_network.py (tables, km)"]
+    Engine --> Graph["backend/services/graph_engine.py (API, step traces)"]
+    Data["data/processed/emergency_facilities.csv"] --> Core
     Core --> Local["src/local_mst_comparison.py"]
     Core --> Validate["src/validation.py"]
     Core --> Results["results/ (CSVs and JSON reports)"]
@@ -80,6 +86,7 @@ flowchart TD
     Data --> Flask["backend/flask_app.py (Flask API)"]
     Flask --> Routing["backend/services/routing_service.py (OSRM + SQLite cache)"]
     Flask --> Scenarios["backend/services/scenario_service.py (SQLite)"]
+    Graph --> Scenarios
     Flask --> Frontend["frontend/index.html and assets/"]
 ```
 
@@ -95,10 +102,10 @@ flowchart TD
 
 ```bash
 pytest -q
-ruff check --select F401 src/ backend/ app.py tests/
+ruff check --select F src/ backend/ app.py tests/
 ```
 
-Scenario and simulator tests mock OSRM so the full suite runs offline.
+Scenario and simulator tests mock OSRM so the full suite runs offline. `tests/test_shared_engine.py` recomputes the full 786,885-link network and checks it against the published results.
 
 ## Limitations
 
@@ -110,7 +117,6 @@ Scenario and simulator tests mock OSRM so the full suite runs offline.
 
 ## Roadmap
 
-- Consolidate duplicate MST implementations across `src/mst_network.py` and `backend/services/graph_engine.py`.
 - Complete full lint and type-annotation cleanup across `backend/services/`.
 - Add a Playwright E2E CI job once browser dependencies are pinned.
 - Add a Content-Security-Policy header after reviewing inline scripts and styles in `frontend/index.html`.

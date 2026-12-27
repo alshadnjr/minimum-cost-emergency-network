@@ -73,7 +73,7 @@ def test_kruskal_cycle_rejected_edges_tracking(facilities_df):
     local_nodes, candidate_edges, meta = build_local_comparison_graph(lat, lon, facilities_df, radius_km=4.0)
     
     res = run_local_mst_comparison(local_nodes, candidate_edges)
-    v = res["v_count"]
+    assert res["v_count"] == len(local_nodes)
     total_candidates = res["candidate_edges_count"]
     target_e = res["target_edges"]
     
