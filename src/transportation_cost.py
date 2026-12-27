@@ -4,11 +4,12 @@ Provides research-backed per-kilometer vehicular operating rates, road routing v
 OpenStreetMap (OSRM) with persistent disk caching, and transportation expenditure calculations.
 """
 import json
-import math
 import urllib.request
 import urllib.error
 from pathlib import Path
 from typing import Dict, Any
+
+from src.mst_core import haversine_km
 
 CACHE_FILE = Path(__file__).resolve().parent.parent / "data" / "cache" / "routes_cache.json"
 
@@ -124,15 +125,6 @@ def get_vehicle_rate_data(category: str) -> Dict[str, Any]:
     """Retrieve full rate metadata for a vehicle category."""
     norm = normalize_vehicle_category(category)
     return VEHICLE_RATES.get(norm, VEHICLE_RATES["hospital"])
-
-
-def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Calculate great-circle spherical distance in kilometers."""
-    phi1, phi2 = math.radians(lat1), math.radians(lat2)
-    dphi = phi2 - phi1
-    dlambda = math.radians(lon2 - lon1)
-    a = math.sin(dphi / 2.0) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2.0) ** 2
-    return 2.0 * 6371.0088 * math.asin(min(1.0, math.sqrt(a)))
 
 
 def _load_route_cache() -> Dict[str, Any]:

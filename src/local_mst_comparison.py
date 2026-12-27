@@ -120,22 +120,6 @@ def run_local_mst_comparison(
     
     # Identify rejected cycle-forming edges in Kruskal
     rejected_edges = kruskal_decisions.get("rejected", [])
-    if not rejected_edges:
-        # Fallback if no decisions recorded
-        kruskal_edge_keys = set()
-        for r in kruskal_tree.itertuples():
-            kruskal_edge_keys.add((min(str(r.u), str(r.v)), max(str(r.u), str(r.v))))
-        for r in candidate_edges.itertuples():
-            k = (min(str(r.u), str(r.v)), max(str(r.u), str(r.v)))
-            if k not in kruskal_edge_keys:
-                rejected_edges.append({
-                    "u": r.u,
-                    "v": r.v,
-                    "u_name": r.u_name,
-                    "v_name": r.v_name,
-                    "weight_km": float(r.weight_km),
-                    "reason": f"Rejected: Adding edge would close a cycle in Kruskal's spanning forest.",
-                })
     rejected_df = pd.DataFrame(rejected_edges)
     
     # Check topological edge set equality

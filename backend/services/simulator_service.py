@@ -18,6 +18,28 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 TRACE_CACHE_DIR = BASE_DIR / "results" / "trace_cache"
 SCENARIOS_DB_PATH = BASE_DIR / "data" / "scenarios.db"
 
+# Incident edges store travel there plus travel back, in tenths of a second and tenths of a
+# metre. These divisors give the average one-way value, as shown everywhere else in the app.
+DS_PER_ONE_WAY_MIN = 2 * 600
+DM_PER_ONE_WAY_KM = 2 * 10_000
+
+
+def _format_weight(weight: int, mode: str) -> str:
+    if mode == "distance":
+        return f"{weight / DM_PER_ONE_WAY_KM:.3f} km"
+    if mode == "compromise":
+        return f"{weight} score"
+    return f"{weight / DS_PER_ONE_WAY_MIN:.2f} min"
+
+
+def _edge_weight(edge: Dict[str, Any], mode: str) -> Optional[int]:
+    """Weight this scenario was optimised for, or None if the stored edge does not have it."""
+    keys = {"distance": ("s_d_dm", "distance_dm"), "compromise": ("compromise_weight",)}
+    for key in keys.get(mode, ("s_t_ds", "duration_ds")):
+        if edge.get(key) is not None:
+            return int(edge[key])
+    return None
+
 
 class SimulatorService:
     def __init__(self):
@@ -145,24 +167,15 @@ class SimulatorService:
             if not u_pt or not v_pt:
                 continue
 
-            if opt_mode == "distance":
-                w = int(e.get("road_distance_dm") or e.get("distance_dm") or round(e.get("road_distance_km", 1.0) * 10000))
-                unit_label = "km"
-                w_fmt = f"{w / 10000.0:.3f} km"
-            elif opt_mode == "compromise":
-                w = int(e.get("compromise_weight") or e.get("weight") or 100)
-                unit_label = "score"
-                w_fmt = f"{w} score"
-            else: # time mode
-                w = int(e.get("duration_ds") or round(e.get("t_avg_min", 1.0) * 600))
-                unit_label = "min"
-                w_fmt = f"{w / 600.0:.2f} min"
+            w = _edge_weight(e, opt_mode)
+            if w is None:
+                raise ValueError("This saved simulation has no usable link weights. Please run it again.")
 
             candidate_edges.append({
                 "u": u,
                 "v": v,
                 "weight": w,
-                "weight_formatted": w_fmt,
+                "weight_formatted": _format_weight(w, opt_mode),
                 "geometry": e.get("geometry"),
                 "is_road_route": e.get("is_road_route", False),
             })
@@ -183,15 +196,8 @@ class SimulatorService:
             v_info = points_map.get(v_id, {})
             w_val = ev.get("weight", 0)
 
-            if opt_mode == "distance":
-                w_str = f"{w_val / 10000.0:.3f} km"
-                tot_str = f"{ev.get('running_total', 0) / 10000.0:.3f} km"
-            elif opt_mode == "compromise":
-                w_str = f"{w_val} score"
-                tot_str = f"{ev.get('running_total', 0)} score"
-            else:
-                w_str = f"{w_val / 600.0:.2f} min"
-                tot_str = f"{ev.get('running_total', 0) / 600.0:.2f} min"
+            w_str = _format_weight(w_val, opt_mode)
+            tot_str = _format_weight(ev.get("running_total", 0), opt_mode)
 
             enriched_ev = dict(ev)
             enriched_ev["source_name"] = u_info.get("name")
@@ -203,7 +209,7 @@ class SimulatorService:
             enriched_events.append(enriched_ev)
 
         final_w = alg_res.get("total_integer_weight", 0)
-        final_w_fmt = f"{final_w / 600.0:.2f} min" if opt_mode == "time" else (f"{final_w / 10000.0:.3f} km" if opt_mode == "distance" else f"{final_w} score")
+        final_w_fmt = _format_weight(final_w, opt_mode)
 
         return {
             "graph_context": "incident",
@@ -216,7 +222,7 @@ class SimulatorService:
             "total_required_edges": expected_edges,
             "final_tree_weight": final_w,
             "final_tree_weight_formatted": final_w_fmt,
-            "weight_unit": unit_label,
+            "weight_unit": {"distance": "km", "compromise": "score"}.get(opt_mode, "min"),
             "is_connected": alg_res.get("is_connected", True),
             "num_components": alg_res.get("num_components", 1),
             "events_count": len(enriched_events),
@@ -238,8 +244,6 @@ class SimulatorService:
 
         w_kruskal = kruskal_data["final_tree_weight"]
         w_prim = prim_data["final_tree_weight"]
-        e_kruskal = kruskal_data["total_required_edges"]
-        e_prim = prim_data["total_required_edges"]
 
         weights_agree = (w_kruskal == w_prim) or (abs(w_kruskal - w_prim) <= 100) # within 0.1 mm tolerance
 
@@ -254,7 +258,7 @@ class SimulatorService:
                 "kruskal_weight_formatted": kruskal_data["final_tree_weight_formatted"],
                 "prim_weight_formatted": prim_data["final_tree_weight_formatted"],
                 "both_trees_connected": kruskal_data["is_connected"] and prim_data["is_connected"],
-                "convergence_verified": True,
+                "convergence_verified": weights_agree,
                 "academic_note": (
                     "Both algorithms converge to the exact mathematically optimal total weight. "
                     "Prim grows a single connected tree cut from a root vertex, while Kruskal merges "

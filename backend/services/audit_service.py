@@ -10,9 +10,10 @@ import threading
 from pathlib import Path
 from typing import Dict, Any, Optional, Tuple
 
+from src.mst_core import haversine_km
+
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 FACILITIES_CSV = DATA_DIR / "processed" / "emergency_facilities.csv"
-EARTH_RADIUS_M = 6371008.8  # Earth radius in meters
 
 _AUDIT_CACHE_LOCK = threading.Lock()
 _AUDIT_CACHE_KEY: Optional[Tuple[int, int]] = None
@@ -29,11 +30,7 @@ def clear_audit_cache() -> None:
 
 def haversine_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Spherical Haversine distance in meters."""
-    phi1, phi2 = math.radians(lat1), math.radians(lat2)
-    dphi = phi2 - phi1
-    dlam = math.radians(lon2 - lon1)
-    a = math.sin(dphi / 2.0) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlam / 2.0) ** 2
-    return 2.0 * EARTH_RADIUS_M * math.asin(min(1.0, math.sqrt(a)))
+    return haversine_km(lat1, lon1, lat2, lon2) * 1000.0
 
 
 def normalize_agency(source_type: str) -> str:

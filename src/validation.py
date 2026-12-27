@@ -1,7 +1,8 @@
 """Independent validation of an MST result against the facility table.
 
 These checks look only at the output edge list and the facility coordinates,
-not at how Prim or Kruskal produced the tree.
+not at how Prim or Kruskal produced the tree. The cycle check deliberately has its own
+union-find instead of using mst_core, so a bug there cannot hide itself here.
 """
 import numpy as np
 

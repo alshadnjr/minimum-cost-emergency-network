@@ -17,12 +17,15 @@ Verifies that all 15 required adversarial cases fail safely or handle boundary s
 14. Duplicate facility identifiers
 15. Zero or invalid compromise references
 """
-import math
+import pytest
+
+from backend.services import routing_service as rs
 from backend.services.graph_engine import (
     kruskal_mst, prim_mst, LCABinaryLiftingOracle,
     validate_mst_structural, compute_compromise_tradeoff_sweep,
     haversine_km, round_half_up
 )
+from src.mst_network import load_facilities
 
 
 def test_adv_1_empty_graph():
@@ -124,35 +127,56 @@ def test_adv_7_isolated_facility():
     assert "C_isolated" in res_k["components"]
 
 
-def test_adv_8_9_10_missing_routes_never_fabricated():
-    """
-    Missing forward route, reverse route, or both routes:
-    An undirected symmetric edge must NEVER be fabricated if either direction is missing.
-    """
-    pts = [
-        {"id": "incident_0", "latitude": 12.9781, "longitude": 77.5696},
-        {"id": "fac_1", "latitude": 12.9800, "longitude": 77.5700},
-    ]
-    # Test with empty cache and mock offline
-    # In routing_service, symmetric edge is only formed if fwd and rev both exist
-    fwd = {"duration_ds": 100, "distance_dm": 500}
-    rev = None  # Missing reverse direction
-    # Assert condition required by Section 1.4:
-    undirected_formed = bool(fwd and rev)
-    assert undirected_formed is False, "Must NOT fabricate undirected edge when reverse route is missing!"
+ROUTE_POINTS = [
+    {"id": "incident_0", "latitude": 12.9781, "longitude": 77.5696},
+    {"id": "fac_1", "latitude": 12.9800, "longitude": 77.5700},
+    {"id": "fac_2", "latitude": 12.9900, "longitude": 77.5800},
+]
 
 
-def test_adv_11_invalid_coordinates():
-    """Haversine clamping: out-of-bounds coordinates must not produce NaN or math domain error."""
-    # Near antipodal or identical coordinates
-    d_same = haversine_km(90.0, 0.0, 90.0, 0.0)
-    assert not math.isnan(d_same)
-    assert d_same == 0.0
+@pytest.mark.parametrize(
+    "missing, expected",
+    [
+        ([], {("incident_0", "fac_1"), ("incident_0", "fac_2"), ("fac_1", "fac_2")}),
+        ([(0, 1)], {("incident_0", "fac_2"), ("fac_1", "fac_2")}),
+        ([(1, 0)], {("incident_0", "fac_2"), ("fac_1", "fac_2")}),
+        ([(0, 1), (1, 0)], {("incident_0", "fac_2"), ("fac_1", "fac_2")}),
+        ([(0, 1), (0, 2)], {("fac_1", "fac_2")}),
+    ],
+    ids=["none", "forward", "reverse", "both", "incident cut off"],
+)
+def test_adv_8_9_10_missing_routes_never_fabricated(mock_osrm, monkeypatch, missing, expected):
+    """A link needs a road route both ways. The routing service must drop it otherwise."""
+    table = {
+        "code": "Ok",
+        "durations": [[0, 60, 120], [66, 0, 90], [126, 96, 0]],
+        "distances": [[0, 500, 1000], [520, 0, 800], [1020, 820, 0]],
+    }
+    for i, j in missing:
+        table["durations"][i][j] = table["distances"][i][j] = None
+    monkeypatch.setattr(rs, "query_osrm_table", lambda *args: table)
 
-    # Antipodal points
-    d_anti = haversine_km(-90.0, 0.0, 90.0, 0.0)
-    assert not math.isnan(d_anti)
-    assert round(d_anti, 1) == 20015.1
+    edges = rs.get_pairwise_measurements(ROUTE_POINTS)["symmetric_edges"]
+    assert {(e["u"], e["v"]) for e in edges} == expected
+    if not missing:
+        first = next(e for e in edges if e["v"] == "fac_1")
+        assert (first["s_t_ds"], first["s_d_dm"]) == (1260, 10200)
+        assert (first["t_avg_min"], first["d_avg_km"]) == (1.05, 0.51)
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+@pytest.mark.parametrize("position", range(4))
+def test_adv_11_invalid_coordinates(bad, position):
+    """Broken coordinates must fail loudly instead of giving a believable distance."""
+    coords = [12.97, 77.59, 12.98, 77.60]
+    coords[position] = bad
+    with pytest.raises(ValueError):
+        haversine_km(*coords)
+
+
+def test_adv_11_extreme_coordinates():
+    assert haversine_km(90.0, 0.0, 90.0, 0.0) == 0.0
+    assert round(haversine_km(-90.0, 0.0, 90.0, 0.0), 1) == 20015.1
 
 
 def test_adv_12_corrupted_spanning_tree():
@@ -186,16 +210,27 @@ def test_adv_13_incomplete_routing_matrix():
     assert res["num_components"] == 2
 
 
-def test_adv_14_duplicate_facility_identifiers():
-    """Identical facility IDs must be normalized or deduplicated deterministically."""
-    vertices = ["F1", "F2"]
+def test_adv_14_duplicate_facility_identifiers(tmp_path):
+    """A facility file that uses one ID twice must be rejected, not silently merged."""
+    path = tmp_path / "facilities.csv"
+    path.write_text(
+        "facility_id,facility_name,facility_type,latitude,longitude\n"
+        "F1,One,hospital,12.9,77.5\nF1,Two,hospital,12.8,77.6\n"
+    )
+    with pytest.raises(ValueError, match="Duplicate facility IDs"):
+        load_facilities(path)
+
+
+@pytest.mark.parametrize("algorithm", [kruskal_mst, prim_mst])
+def test_adv_14_parallel_links_with_equal_weight(algorithm):
+    """Two different links between the same places must not crash or both be used."""
     edges = [
-        {"u": "F1", "v": "F2", "weight": 100},
-        {"u": "F1", "v": "F2", "weight": 100},  # Duplicate parallel edge
+        {"u": "F1", "v": "F2", "weight": 100, "road": "north"},
+        {"u": "F2", "v": "F1", "weight": 100, "road": "south"},
     ]
-    res = kruskal_mst(vertices, edges)
-    assert res["edge_count"] == 1
-    assert res["total_integer_weight"] == 100
+    result = algorithm(["F1", "F2"], edges)
+    assert result["edge_count"] == 1
+    assert result["mst_edges"][0]["road"] == "north"
 
 
 def test_adv_15_zero_or_invalid_compromise_references():

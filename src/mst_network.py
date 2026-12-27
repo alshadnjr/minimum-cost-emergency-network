@@ -1,15 +1,19 @@
-"""MST algorithms for facility locations; edge weights are Haversine km."""
-import math, heapq
-from itertools import combinations
-import pandas as pd
-EARTH_KM = 6371.0088
-REQUIRED = {'facility_id','facility_name','facility_type','latitude','longitude'}
+"""Facility tables in, MST tables out. Weights are Haversine km; algorithms are in mst_core."""
+from itertools import combinations, repeat
 
-def haversine_km(lat1, lon1, lat2, lon2):
-    p1,p2=math.radians(lat1),math.radians(lat2)
-    dp=math.radians(lat2-lat1); dl=math.radians(lon2-lon1)
-    a=math.sin(dp/2)**2+math.cos(p1)*math.cos(p2)*math.sin(dl/2)**2
-    return 2*EARTH_KM*math.asin(min(1,math.sqrt(a)))
+import pandas as pd
+
+from src.mst_core import (
+    EARTH_KM,  # noqa: F401  re-exported
+    DisjointSetUnion,
+    PrimState,
+    haversine_km,
+    iter_edges,
+    kruskal_steps,
+    prim_steps,
+)
+
+REQUIRED = {'facility_id','facility_name','facility_type','latitude','longitude'}
 
 def load_facilities(path):
     df=pd.read_csv(path)
@@ -28,78 +32,84 @@ def build_complete_edges(nodes):
         rows.append({'u':a['facility_id'],'v':b['facility_id'],'u_name':a['facility_name'],'v_name':b['facility_name'],'u_type':a['facility_type'],'v_type':b['facility_type'],'weight_km':haversine_km(a['latitude'],a['longitude'],b['latitude'],b['longitude'])})
     return pd.DataFrame(rows,columns=['u','v','u_name','v_name','u_type','v_type','weight_km'])
 
-def prim_mst(nodes, edges, track_decisions=False):
-    ids=nodes.facility_id.tolist()
-    if not ids:
-        if track_decisions:
-            return pd.DataFrame(), 0.0, {'accepted': [], 'rejected': []}
-        return pd.DataFrame(),0.0
-    adj={x:[] for x in ids}
-    for e in edges.itertuples(index=False):
-        adj[e.u].append((e.weight_km,e.u,e.v,e.u_name,e.v_name,e.u_type,e.v_type))
-        adj[e.v].append((e.weight_km,e.v,e.u,e.v_name,e.u_name,e.v_type,e.u_type))
-    visited={ids[0]}; heap=[]; chosen=[]
-    decisions={'accepted': [], 'rejected': []} if track_decisions else None
-    def push(node):
-        for w,s,t,sn,tn,st,tt in adj[node]:
-            if t not in visited: heapq.heappush(heap,(w,str(s),str(t),s,t,sn,tn,st,tt))
-    push(ids[0])
-    while heap and len(visited)<len(ids):
-        w,_,__,s,t,sn,tn,st,tt=heapq.heappop(heap)
-        if t in visited:
+MST_COLUMNS = ['u', 'v', 'u_name', 'v_name', 'u_type', 'v_type', 'weight_km']
+
+
+def _sorted_table(edges):
+    """Same order as sorting Edge objects: weight, smaller endpoint, larger endpoint."""
+    u, v = edges.u.astype(str), edges.v.astype(str)
+    ordered = u <= v
+    keys = pd.DataFrame({'weight': edges.weight_km, 'low': u.where(ordered, v), 'high': v.where(ordered, u)})
+    order = keys.reset_index(drop=True).sort_values(['weight', 'low', 'high'], kind='mergesort').index
+    return edges.iloc[order]
+
+
+class _EdgeTable:
+    """Feeds a table to the algorithms and looks up its rows again for the result.
+
+    Whole columns are read at once, and edges carry only their row number, because building
+    an object per row is several times slower on the full 786,885-edge graph.
+    """
+
+    def __init__(self, table):
+        if table.weight_km.isna().any():
+            raise ValueError('Every edge needs a valid weight.')
+        self.columns = [table[name].tolist() for name in MST_COLUMNS]
+
+    def edges(self):
+        u, v, *_, weight = self.columns
+        return iter_edges(zip(weight, u, v, repeat(None)))
+
+    def row(self, edge, source):
+        """The edge as a table row, written in the direction it was used."""
+        u, v, u_name, v_name, u_type, v_type, weight = (column[edge.index] for column in self.columns)
+        if source == u:
+            return (u, v, u_name, v_name, u_type, v_type, weight)
+        return (v, u, v_name, u_name, v_type, u_type, weight)
+
+
+def _decision(row, **extra):
+    u, v, u_name, v_name, _, _, weight = row
+    return {'u': u, 'v': v, 'u_name': u_name, 'v_name': v_name, 'weight_km': float(weight), **extra}
+
+
+def _collect(steps, row_of, reason, track_decisions):
+    chosen, accepted, rejected = [], [], []
+    for step in steps:
+        if step.accepted:
+            row = row_of(step)
+            chosen.append(row)
             if track_decisions:
-                decisions['rejected'].append({
-                    'u': s, 'v': t, 'u_name': sn, 'v_name': tn,
-                    'weight_km': float(w),
-                    'reason': 'Rejected: Target vertex is already in the visited set.',
-                })
-            continue
-        visited.add(t); chosen.append((s,t,sn,tn,st,tt,w))
-        if track_decisions:
-            decisions['accepted'].append({
-                'u': s, 'v': t, 'u_name': sn, 'v_name': tn,
-                'weight_km': float(w),
-                'step': len(chosen),
-            })
-        push(t)
-    if len(visited)!=len(ids): raise ValueError('Graph is disconnected.')
-    out=pd.DataFrame(chosen,columns=['u','v','u_name','v_name','u_type','v_type','weight_km'])
-    if track_decisions:
-        return out,float(out.weight_km.sum()),decisions
-    return out,float(out.weight_km.sum())
+                accepted.append(_decision(row, step=len(chosen)))
+        elif track_decisions:
+            rejected.append(_decision(row_of(step), reason=reason))
+    tree = pd.DataFrame(chosen, columns=MST_COLUMNS)
+    return tree, float(tree.weight_km.sum()), {'accepted': accepted, 'rejected': rejected}
+
+
+def prim_mst(nodes, edges, track_decisions=False):
+    """Minimum spanning tree with Prim's algorithm, grown from the first facility."""
+    ids = nodes.facility_id.tolist()
+    table, state = _EdgeTable(edges), PrimState()
+    steps = prim_steps(ids, table.edges(), state, start=ids[0] if ids else None)
+    tree, total, decisions = _collect(
+        steps, lambda step: table.row(step.edge, step.source),
+        'Rejected: Target vertex is already in the visited set.', track_decisions)
+    if len(state.components) > 1:
+        raise ValueError('Graph is disconnected.')
+    return (tree, total, decisions) if track_decisions else (tree, total)
+
 
 def kruskal_mst(nodes, edges, track_decisions=False):
-    parent={x:x for x in nodes.facility_id}; rank={x:0 for x in parent}
-    def find(x):
-        while parent[x]!=x: parent[x]=parent[parent[x]]; x=parent[x]
-        return x
-    def union(a,b):
-        a,b=find(a),find(b)
-        if a==b:return False
-        if rank[a]<rank[b]:a,b=b,a
-        parent[b]=a
-        if rank[a]==rank[b]:rank[a]+=1
-        return True
-    chosen=[]; target=max(0,len(nodes)-1)
-    decisions={'accepted': [], 'rejected': []} if track_decisions else None
-    for e in edges.sort_values(['weight_km','u','v'],kind='mergesort').itertuples(index=False):
-        if union(e.u,e.v):
-            chosen.append((e.u,e.v,e.u_name,e.v_name,e.u_type,e.v_type,e.weight_km))
-            if track_decisions:
-                decisions['accepted'].append({
-                    'u': e.u, 'v': e.v, 'u_name': e.u_name, 'v_name': e.v_name,
-                    'weight_km': float(e.weight_km),
-                    'step': len(chosen),
-                })
-            if len(chosen)==target and not track_decisions:break
-        elif track_decisions:
-            decisions['rejected'].append({
-                'u': e.u, 'v': e.v, 'u_name': e.u_name, 'v_name': e.v_name,
-                'weight_km': float(e.weight_km),
-                'reason': 'Rejected: Adding edge would close a cycle in Kruskal\'s spanning forest.',
-            })
-    if len(chosen)!=target: raise ValueError('Could not construct spanning tree.')
-    out=pd.DataFrame(chosen,columns=['u','v','u_name','v_name','u_type','v_type','weight_km'])
-    if track_decisions:
-        return out,float(out.weight_km.sum()),decisions
-    return out,float(out.weight_km.sum())
+    """Minimum spanning tree with Kruskal's algorithm.
+
+    With `track_decisions`, every remaining edge is checked too, so all rejections are listed.
+    """
+    table, dsu = _EdgeTable(_sorted_table(edges)), DisjointSetUnion(nodes.facility_id)
+    steps = kruskal_steps(table.edges(), dsu, stop_when_complete=not track_decisions)
+    tree, total, decisions = _collect(
+        steps, lambda step: table.row(step.edge, step.edge.u),
+        "Rejected: Adding edge would close a cycle in Kruskal's spanning forest.", track_decisions)
+    if dsu.num_components > 1:
+        raise ValueError('Could not construct spanning tree.')
+    return (tree, total, decisions) if track_decisions else (tree, total)

@@ -1979,7 +1979,6 @@
     const exclusions = (res.exclusions_reconciliation && res.exclusions_reconciliation.exclusions) || res.exclusions || [];
     const params = res.parameters || {};
     const summary = res.summary || {};
-    const telemetry = (res.network_position && res.network_position.node_telemetry) || {};
 
     // ------------------------------------------------------------------------
     // TAB 1: Dispatch Ranking (Strict direct travel time sorting)
@@ -2113,8 +2112,9 @@
     let totalDurSec = 0;
     let totalDistM = 0;
     edgeList.forEach((e) => {
-      totalDurSec += (e.duration_ds || 0) / 10;
-      totalDistM += (e.distance_dm || 0) / 10;
+      const link = oneWay(e);
+      totalDurSec += link.seconds;
+      totalDistM += link.metres;
     });
 
     if (mode === "time") {
@@ -2134,21 +2134,6 @@
     const isTree = compCount === 1;
     setText("res-components-count", `${compCount} (${isTree ? "Connected Tree" : "Forest"})`);
 
-    // Top ranked telemetry
-    const topRanked = ranking[0];
-    let topTelem = null;
-    if (topRanked && telemetry[topRanked.facility_id]) {
-      topTelem = telemetry[topRanked.facility_id];
-    }
-
-    const directDistKm = topRanked ? (topRanked.haversine_km || 0) : 0;
-    const mstPathDistKm = topTelem ? ((topTelem.tree_path_dist_dm || 0) / 10000) : (directDistKm * 1.35);
-    setText("res-direct-dist", `${directDistKm.toFixed(2)} km (Haversine)`);
-    setText("res-mst-path-dist", `${mstPathDistKm.toFixed(2)} km (Backbone Path)`);
-
-    const tau = summary.kendall_tau_b !== undefined ? summary.kendall_tau_b : net.kendall_tau_b;
-    setText("res-kendall-tau", tau !== null && tau !== undefined ? Number(tau).toFixed(4) : "N/A");
-
     // Tree Edges Table
     const tbodyEdges = document.getElementById("tbody-scenario-mst-edges");
     if (tbodyEdges) {
@@ -2159,8 +2144,9 @@
         const vFac = State.facilitiesById[edge.v];
         const uLabel = edge.u === "incident_0" ? "🚨 Incident Origin" : (uFac ? uFac.facility_name : edge.u);
         const vLabel = edge.v === "incident_0" ? "🚨 Incident Origin" : (vFac ? vFac.facility_name : edge.v);
-        const durMin = (((edge.duration_ds || 0) / 10) / 60).toFixed(1);
-        const distKm = (((edge.distance_dm || 0) / 10) / 1000).toFixed(2);
+        const link = oneWay(edge);
+        const durMin = (link.seconds / 60).toFixed(1);
+        const distKm = (link.metres / 1000).toFixed(2);
 
         tr.innerHTML = `
           <td>
@@ -2171,8 +2157,8 @@
             <strong>${escapeHtml(vLabel)}</strong>
             <div style="font-size:0.70rem; color:var(--text-muted); font-family:var(--font-mono);">ID: ${edge.v}</div>
           </td>
-          <td>${durMin} min <span style="font-size:0.70rem; color:var(--text-muted);">(${Math.round((edge.duration_ds || 0) / 10)}s)</span></td>
-          <td>${distKm} km <span style="font-size:0.70rem; color:var(--text-muted);">(${Math.round((edge.distance_dm || 0) / 10)}m)</span></td>
+          <td>${durMin} min <span style="font-size:0.70rem; color:var(--text-muted);">(${Math.round(link.seconds)}s)</span></td>
+          <td>${distKm} km <span style="font-size:0.70rem; color:var(--text-muted);">(${Math.round(link.metres)}m)</span></td>
         `;
         tbodyEdges.appendChild(tr);
       });
@@ -2508,8 +2494,9 @@
 
       const uName = edge.u === "incident_0" ? (inc.label || "🚨 Incident Origin") : (State.facilitiesById[edge.u]?.facility_name || edge.u);
       const vName = edge.v === "incident_0" ? (inc.label || "🚨 Incident Origin") : (State.facilitiesById[edge.v]?.facility_name || edge.v);
-      const durMin = (((edge.duration_ds || 0) / 10) / 60).toFixed(1);
-      const distKm = (((edge.distance_dm || 0) / 10) / 1000).toFixed(2);
+      const link = oneWay(edge);
+      const durMin = (link.seconds / 60).toFixed(1);
+      const distKm = (link.metres / 1000).toFixed(2);
 
       const isTopDispatch = (topRankId && ((edge.u === "incident_0" && edge.v === topRankId) || (edge.v === "incident_0" && edge.u === topRankId))) ||
         topPathEdgePairs.has(`${edge.u}__${edge.v}`);
@@ -2598,6 +2585,12 @@
 
   function roundCoord(v) {
     return Math.round(v * 100000) / 100000;
+  }
+
+  // Network links store both directions added together, in tenths of a second and of a metre.
+  // Returns the average one-way trip.
+  function oneWay(edge) {
+    return { seconds: (edge.duration_ds || 0) / 20, metres: (edge.distance_dm || 0) / 20 };
   }
 
   function setText(id, val) {
